@@ -2,9 +2,9 @@
 # Apply an Xcursor theme or size and keep it across login.
 # The compositor cursor, gsettings, GTK settings, ~/.icons/default, Hyprland
 # hl.env, and the systemd activation environment are updated together.
-# A requested size is snapped to a bitmap the theme actually ships. Hyprland
-# keeps that logical size. XWayland is unscaled, so XCURSOR_SIZE is the nearest
-# shipped bitmap to logical size times the focused monitor scale.
+# A requested size is kept as the logical size. Hyprland scales it. XWayland
+# is unscaled, so XCURSOR_SIZE is the nearest shipped bitmap to logical size
+# times the focused monitor scale.
 # Desktop apps are systemd scopes and copy the shell's environment, so the
 # shell is restarted after a change. Already-open apps keep the cursor they
 # loaded until they are restarted. Pointer speed is Hyprland's
@@ -312,7 +312,7 @@ restart_launcher() {
 # so the user-facing name has to be restored afterwards.
 apply_cursor() {
   local theme=$1 inherits=$2 size=$3
-  local logical xcursor scale
+  local xcursor scale
   local -a sizes=()
   if [[ -z $inherits || $inherits == default ]]; then
     inherits=Adwaita
@@ -321,24 +321,19 @@ apply_cursor() {
     echo "omarchy-cursor-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
   fi
-  logical=$size
   xcursor=$size
   mapfile -t sizes < <(theme_sizes "$inherits")
   if (( ${#sizes[@]} )); then
-    logical=$(nearest_size "$size" "${sizes[@]}")
     scale=$(monitor_scale)
-    xcursor=$(python3 -c 'import sys; print(float(sys.argv[1]) * float(sys.argv[2]))' "$logical" "$scale")
+    xcursor=$(python3 -c 'import sys; print(float(sys.argv[1]) * float(sys.argv[2]))' "$size" "$scale")
     xcursor=$(nearest_size "$xcursor" "${sizes[@]}")
   fi
-  if [[ $logical != "$size" ]]; then
-    echo "Cursor size $size is not in $inherits; using $logical." >&2
-  fi
-  hyprctl setcursor "$inherits" "$logical"
+  hyprctl setcursor "$inherits" "$size"
   gsettings set org.gnome.desktop.interface cursor-theme "$theme"
-  gsettings set org.gnome.desktop.interface cursor-size "$logical"
-  persist_hypr "$inherits" "$logical" "$xcursor"
-  write_desktop_cursor "$theme" "$logical" "$inherits"
-  publish_cursor_env "$inherits" "$logical" "$xcursor"
+  gsettings set org.gnome.desktop.interface cursor-size "$size"
+  persist_hypr "$inherits" "$size" "$xcursor"
+  write_desktop_cursor "$theme" "$size" "$inherits"
+  publish_cursor_env "$inherits" "$size" "$xcursor"
   python3 "$SCRIPT_DIR/omarchy-cursor-menu" --reload
   restart_launcher
 }

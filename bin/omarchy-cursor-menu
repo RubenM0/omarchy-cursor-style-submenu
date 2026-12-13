@@ -149,7 +149,7 @@ def shipped_sizes(name):
 
 
 def size_choices():
-    return (8, 10, 12, 16, 20, 24, 28, 32, 64, 128)
+    return (8, 10, 12, 16, 20, 24, 28, 32, 48, 64, 128)
 
 
 def discover():

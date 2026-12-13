@@ -9,6 +9,7 @@
   "style.cursor.size.24": {"icon":"󰇀", "label":"24", "checked":"[[ \"$(omarchy-cursor-size)\" == 24 ]]", "action":"omarchy-cursor-set --size 24"},
   "style.cursor.size.28": {"icon":"󰇀", "label":"28", "checked":"[[ \"$(omarchy-cursor-size)\" == 28 ]]", "action":"omarchy-cursor-set --size 28"},
   "style.cursor.size.32": {"icon":"󰇀", "label":"32", "checked":"[[ \"$(omarchy-cursor-size)\" == 32 ]]", "action":"omarchy-cursor-set --size 32"},
+  "style.cursor.size.48": {"icon":"󰇀", "label":"48", "checked":"[[ \"$(omarchy-cursor-size)\" == 48 ]]", "action":"omarchy-cursor-set --size 48"},
   "style.cursor.size.64": {"icon":"󰇀", "label":"64", "checked":"[[ \"$(omarchy-cursor-size)\" == 64 ]]", "action":"omarchy-cursor-set --size 64"},
   "style.cursor.size.128": {"icon":"󰇀", "label":"128", "checked":"[[ \"$(omarchy-cursor-size)\" == 128 ]]", "action":"omarchy-cursor-set --size 128"},
   "style.cursor.speed": {"icon":"󰇀", "label":"Speed", "title":"Pointer Speed"},

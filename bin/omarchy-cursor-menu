@@ -12,7 +12,6 @@ import json
 import os
 import re
 import struct
-import subprocess
 import sys
 from pathlib import Path
 
@@ -149,22 +148,8 @@ def shipped_sizes(name):
     return sorted(found)
 
 
-def current_gsettings_theme():
-    try:
-        raw = subprocess.check_output(
-            ["gsettings", "get", "org.gnome.desktop.interface", "cursor-theme"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "default"
-    if len(raw) >= 2 and raw[0] == "'" and raw[-1] == "'":
-        raw = raw[1:-1]
-    return raw or "default"
-
-
 def size_choices():
-    return shipped_sizes(loadable_theme(current_gsettings_theme())) or [24]
+    return (8, 10, 12, 16, 20, 24, 28, 32, 64, 128)
 
 
 def discover():

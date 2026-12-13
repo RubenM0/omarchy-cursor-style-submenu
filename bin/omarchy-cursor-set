@@ -415,7 +415,7 @@ else:
     exit 2
   fi
   local created=0 before errors
-  backup=$(mktemp /tmp/opencode/cursor-speed.XXXXXX)
+  backup=$(mktemp "${TMPDIR:-/tmp}/cursor-speed.XXXXXX")
   if [[ -f $HYPR_INPUT ]]; then
     cp "$HYPR_INPUT" "$backup"
   else

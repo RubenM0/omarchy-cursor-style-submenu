@@ -341,6 +341,17 @@ def tokens(text, start=0):
             yield match
 
 
+def check_readable(text):
+    marks = [token[0] for token in tokens(text)]
+    kept = [mark for mark, following in zip(marks, [*marks[1:], ""]) if mark != "," or following not in ("}", "]")]
+    try:
+        readable = isinstance(json.loads(" ".join(kept)), dict)
+    except ValueError:
+        readable = False
+    if not readable:
+        raise SystemExit("The Omarchy menu file could not be read, so it was left alone.")
+
+
 def object_members(text, opening):
     """Return the members of the object that starts at opening, and where it closes."""
     members = []
@@ -353,11 +364,7 @@ def object_members(text, opening):
             depth -= 1
         closed = depth == 0 and mark == "}"
         if key and (closed or (depth == 1 and mark == ",")):
-            try:
-                name = json.loads(key[0])
-            except ValueError:
-                break
-            members.append(Member(name, key.start(), value, end, 0 if closed else token.end()))
+            members.append(Member(json.loads(key[0]), key.start(), value, end, 0 if closed else token.end()))
             key = value = None
         elif key is None and not closed:
             key = token if depth else None
@@ -368,7 +375,7 @@ def object_members(text, opening):
         if mark in ("{", "["):
             depth += 1
         end = token.end()
-    raise SystemExit("The Omarchy menu file could not be read, so it was left alone.")
+    raise ValueError("the object does not end")
 
 
 def is_cursor_row(key):
@@ -403,8 +410,7 @@ def merged_menu(text, fragment):
     if first is None:
         text = text.rstrip() + "\n{\n}\n" if text.strip() else "{\n}\n"
         first = next(tokens(text))
-    if first[0] != "{":
-        raise SystemExit("The Omarchy menu file does not start with {, so it was left alone.")
+    check_readable(text)
     text = without_cursor_rows(text, first.start())
     opening = items_object(text, first.start())
     text = without_cursor_rows(text, opening)

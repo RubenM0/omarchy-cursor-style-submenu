@@ -16,7 +16,7 @@ ln -sfn cursor-style-set "$BIN_DIR/cursor-style-size"
 ln -sfn cursor-style-set "$BIN_DIR/cursor-style-speed"
 
 for old in set menu; do
-  if grep -qsE '^# Apply an Xcursor theme|^"""Build the Style > Cursor menu' "$BIN_DIR/omarchy-cursor-$old"; then
+  if grep -qsxE '# Apply an Xcursor theme (or size )?and keep it across login\.|"""Build the Style > Cursor menu from cursor themes installed on this machine\.' "$BIN_DIR/omarchy-cursor-$old"; then
     rm "$BIN_DIR/omarchy-cursor-$old"
   fi
 done

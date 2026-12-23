@@ -47,6 +47,20 @@ options_are() { [[ $(paste -sd, "$HOME/gum-options") == "$1" ]]; }
 check "only Linux archives are offered" options_are "a.tar.gz,b.tar.gz,macOS.tar.xz"
 
 start_install_home
+archive one "$HOME/web/x.zip"
+listing Cursors "x.zip|" "x.zip|"
+echo "x.zip (2)" >"$HOME/answers"
+try_install https://www.gnome-look.org/p/1234
+check "downloads with the same name can be told apart" options_are "x.zip,x.zip (2)"
+check "the second download with the same name can be chosen" succeeded
+for field in '"downloadname01":"a.zip"' '"downloadname1":"a.zip","downloadlink1":"https://[bad"'; do
+  echo "{\"data\":[{\"name\":\"T\",\"typename\":\"Cursors\",$field}]}" >"$HOME/web/1234"
+  try_install https://www.gnome-look.org/p/1234
+  explains_itself() { ((status == 1)) && [[ $output != *Traceback* ]]; }
+  check "a broken listing is explained: $field" explains_itself
+done
+
+start_install_home
 listing "Icon Themes" "a.tar.gz|"
 try_install https://www.gnome-look.org/p/1234
 check "a page that is not a cursor is refused" failed_saying "not a cursor"

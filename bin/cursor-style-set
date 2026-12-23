@@ -20,7 +20,6 @@ CURSOR_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr/cursor.
 LOCK="${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/lock"
 SCALED_PREFIX="cursor-style-scaled-"
 SOURCE_KEY="X-Cursor-Style-Source="
-STAGING_PREFIX=".cursor-style-"
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
 cursor_current() {
@@ -168,16 +167,18 @@ apply_cursor() {
     echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
   fi
-  rm -rf "$HOME/.local/share/icons/$STAGING_PREFIX"*
+  rm -rf "$HOME/.local/share/icons/.cursor-style-staging"
   if scaled=$("$SCRIPT_DIR/cursor-style-scale" "$inherits" "$size" --factors "$(monitor_factor)") &&
     [[ $scaled != "$inherits" ]]; then
     theme=$scaled
     inherits=$scaled
   fi
+  if ! lua=$("$SCRIPT_DIR/cursor-style-save" cursor "$theme" "$inherits" "$size"); then
+    return 1
+  fi
   hyprctl setcursor "$inherits" "$size"
   gsettings set org.gnome.desktop.interface cursor-theme "$theme"
   gsettings set org.gnome.desktop.interface cursor-size "$size"
-  lua=$("$SCRIPT_DIR/cursor-style-save" cursor "$theme" "$inherits" "$size")
   publish_cursor_env "$inherits" "$size" "$lua"
   remove_unused_scaled_copies "$inherits"
   "$SCRIPT_DIR/cursor-style-menu" --reload
@@ -267,7 +268,7 @@ if [[ $cmd == cursor-style-speed && $# -eq 0 ]]; then
 fi
 
 mkdir -p "$(dirname "$LOCK")"
-exec {lock}>"$LOCK"
+exec {lock}>>"$LOCK"
 if ! flock --wait 30 "$lock"; then
   echo "Another cursor change is still running." >&2
   exit 1

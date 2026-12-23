@@ -87,9 +87,10 @@ truncate -s 1G "$icons/Padded/cursors/left_ptr"
 reads_little() { (ulimit -v 200000; cursor-style-scale Padded 48 >/dev/null 2>&1); }
 check "a padded file is not read into memory" reads_little
 
-mkdir -p "$icons/.cursor-style-abandoned/cursors"
+mkdir -p "$icons/.cursor-style-staging/abandoned" "$icons/.cursor-style-mine"
 cursor-style-set "Pixel 3" >/dev/null
-check "work left by an interrupted run is removed" test ! -e "$icons/.cursor-style-abandoned"
+check "work left by an interrupted run is removed" test ! -e "$icons/.cursor-style-staging/abandoned"
+check "a hidden folder with a similar name is kept" test -d "$icons/.cursor-style-mine"
 
 add_theme Escape
 printf 'Xcur\x10' >"$icons/Escape/cursors/"$'\e]0;x\a'

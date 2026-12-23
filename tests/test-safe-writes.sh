@@ -36,6 +36,22 @@ ln -s "$HOME/data" "$state/cursor-style/env.tmp"
 cursor-style-set Base >/dev/null
 check "a planted temporary link is not followed" contains "$HOME/data" KEEP
 
+rm "$state/cursor-style/lock"
+ln -s "$HOME/data" "$state/cursor-style/lock"
+cursor-style-set Base >/dev/null
+check "a link in place of the lock does not empty its file" contains "$HOME/data" KEEP
+rm "$state/cursor-style/lock"
+
+add_theme Other
+rm "$HOME/.config/gtk-4.0/settings.ini"
+mkdir "$HOME/.config/gtk-4.0/settings.ini"
+fails_to_save() { ! cursor-style-set Other >/dev/null 2>&1; }
+check "a settings file that cannot be written is reported" fails_to_save
+check "a failed save keeps the current theme" theme_is Base
+check "a failed save undoes the files already written" lacks "$state/omarchy/toggles/hypr/cursor.lua" Other
+check "a failed save leaves the login theme alone" lacks "$state/cursor-style/env" Other
+rmdir "$HOME/.config/gtk-4.0/settings.ini"
+
 printf '[Settings]\nname=a\u2028gtk-cursor-theme-name=b\n' >"$HOME/.config/gtk-3.0/settings.ini"
 cursor-style-set Base >/dev/null
 check "an unusual line separator in settings.ini is kept" contains "$HOME/.config/gtk-3.0/settings.ini" $'a\u2028gtk-cursor-theme-name=b'
@@ -49,6 +65,11 @@ check "a linked input.lua is updated" contains "$HOME/dotfiles/input.lua" "sensi
 rm "$HOME/calls"
 cursor-style-set --speed 0
 check "resetting the speed lets the user's own setting apply" lacks "$HOME/calls" "sensitivity"
+
+printf '%s\n' '-- BEGIN omarchy-cursor-set pointer speed' 'mine = 1' >"$HOME/dotfiles/input.lua"
+cursor-style-set --speed 0.5
+cursor-style-set --speed 0
+check "settings after a half-removed speed block are kept" contains "$HOME/dotfiles/input.lua" "mine = 1"
 
 python3 -c 'print("--" + "x" * 20000)' >"$HOME/dotfiles/input.lua"
 cp "$HOME/dotfiles/input.lua" "$HOME/original"

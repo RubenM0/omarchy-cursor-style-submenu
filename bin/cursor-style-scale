@@ -11,76 +11,14 @@ import shutil
 import struct
 import subprocess
 import sys
-import tempfile
 from collections import defaultdict
 from pathlib import Path
-from typing import NamedTuple
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from cursor_style_common import ICONS, IMAGE_TYPE, ROOTS, SCALED_PREFIX, SOURCE_KEY, STAGING_PREFIX, exchange, printable, read_text
-
-MAX_DIMENSION = 2048
-MAX_THEME_BYTES = 512 * 1024 * 1024
-PICTURE_OVERHEAD = 1024
-
-
-class Budget:
-    def __init__(self):
-        self.remaining = MAX_THEME_BYTES
-
-    def spend(self, count):
-        self.remaining -= count
-        if self.remaining < 0:
-            raise ValueError("its pictures are too large")
-
-    def spend_picture(self, width, height):
-        if max(width, height) > MAX_DIMENSION:
-            raise ValueError("its pictures are too large")
-        self.spend(width * height * 4)
-
-
-class Image(NamedTuple):
-    size: int
-    width: int
-    height: int
-    hot_x: int
-    hot_y: int
-    delay: int
-    pixels: bytes
-
-
-def read_cursor(path, budget):
-    with path.open("rb") as file:
-        start = file.read(16)
-        if start[:4] != b"Xcur":
-            return None
-        header, _version, count = struct.unpack_from("<3I", start, 4)
-        if count * 12 > path.stat().st_size:
-            raise ValueError(f"{path.name} is cut short")
-        budget.spend(count * PICTURE_OVERHEAD)
-        file.seek(header)
-        images = [
-            read_image(file, path.name, size, position, budget)
-            for kind, size, position in struct.iter_unpack("<3I", file.read(count * 12))
-            if kind == IMAGE_TYPE
-        ]
-    if not images:
-        raise ValueError(f"{path.name} has no images")
-    return images
-
-
-def read_image(file, name, size, position, budget):
-    file.seek(position)
-    _header, kind, chunk_size, _version, width, height, hot_x, hot_y, delay = struct.unpack("<9I", file.read(36))
-    if kind != IMAGE_TYPE or chunk_size != size:
-        raise ValueError(f"{name} is damaged")
-    if not (size and width and height):
-        raise ValueError(f"{name} has an invalid image size")
-    budget.spend_picture(width, height)
-    pixels = file.read(width * height * 4)
-    if len(pixels) != width * height * 4:
-        raise ValueError(f"{name} is cut short")
-    return Image(size, width, height, hot_x, hot_y, delay, pixels)
+from cursor_style_common import (
+    ICONS, IMAGE_TYPE, ROOTS, SCALED_PREFIX, SOURCE_KEY, PictureBudget, exchange, printable, read_cursor, read_text,
+    staging_folder,
+)
 
 
 def write_cursor(path, images):
@@ -137,7 +75,7 @@ def resample(images, width, height):
 
 
 def scale_theme(cursors, targets):
-    budget = Budget()
+    budget = PictureBudget()
     scaled = {name: [] for name in cursors}
     smooth = defaultdict(list)
     for name, images in cursors.items():
@@ -193,7 +131,7 @@ def build(name, size, factors):
     targets = [size * factor for factor in range(1, factors + 1)]
     entries = sorted((theme / "cursors").iterdir())
     files = [entry for entry in entries if entry.is_file() and not is_alias(entry)]
-    budget = Budget()
+    budget = PictureBudget()
     cursors = {file.name: images for file in files if (images := read_cursor(file, budget))}
     if not cursors:
         raise ValueError("it has no Xcursor files")
@@ -204,10 +142,8 @@ def build(name, size, factors):
     replacing = os.path.lexists(destination)
     if replacing and not is_scaled_copy(destination):
         raise ValueError(f"{destination} was not made by this command")
-    ICONS.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=ICONS))
+    staging = staging_folder()
     try:
-        staging.chmod(0o755)
         (staging / "cursors").mkdir()
         for file_name, images in scale_theme(cursors, targets).items():
             write_cursor(staging / "cursors" / file_name, images)

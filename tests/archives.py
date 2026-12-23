@@ -43,6 +43,9 @@ KINDS = {
     "absolute-link": theme("Linked") + [("Linked/cursors/secret", b"", "/etc/passwd")],
     "climbing-link": theme("Linked") + [("Linked/cursors/secret", b"", "../../outside.txt"), ("outside.txt", b"private", None)],
     "through-link": [("Evil/cursors", b"", "/tmp"), ("Evil/cursors/left_ptr", CURSOR, None)],
+    "header-only": [("Seed/cursors/left_ptr", b"Xcur", None)],
+    "partly-damaged": [("Partly/cursors/left_ptr", CURSOR, None), ("Partly/cursors/watch", CURSOR[:-9], None)],
+    "cut-short": [("Cut/cursors/left_ptr", CURSOR, None), ("Cut/cursors/watch", CURSOR, None)],
     "reserved": theme("hicolor"),
     "scaled-name": theme("cursor-style-scaled-X-24"),
     "dash": theme("-rf"),
@@ -54,7 +57,7 @@ KINDS = {
 
 
 def write_tar(path, entries):
-    with tarfile.open(path, "w:gz") as archive:
+    with tarfile.open(path, "w:gz" if path.endswith("gz") else "w") as archive:
         for name, data, link in entries:
             info = tarfile.TarInfo(name)
             info.size = len(data)
@@ -96,7 +99,10 @@ def write_bomb(path):
 
 
 kind, output = sys.argv[1:]
-if kind == "bomb":
+if kind == "first-member-end":
+    with tarfile.open(output) as archive:
+        print(archive.getmembers()[1].offset)
+elif kind == "bomb":
     write_bomb(output)
 elif kind == "skipped-bomb":
     write_hidden_bomb(output, b"Z")

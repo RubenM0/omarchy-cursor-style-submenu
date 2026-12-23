@@ -5,7 +5,7 @@ new_home
 add_theme "Korkhon 2.0"
 mkdir -p "$HOME/.local/bin" "$(dirname "$(menu_file)")"
 printf '#!/bin/bash\n# Apply an Xcursor theme or size and keep it across login.\n' >"$HOME/.local/bin/omarchy-cursor-set"
-printf '#!/usr/bin/env python3\n"""Build the Style > Cursor menu from themes.\n"""\n' >"$HOME/.local/bin/omarchy-cursor-menu"
+printf '#!/usr/bin/env python3\n"""Build the Style > Cursor menu from cursor themes installed on this machine.\n"""\n' >"$HOME/.local/bin/omarchy-cursor-menu"
 for name in current size speed; do
   ln -s omarchy-cursor-set "$HOME/.local/bin/omarchy-cursor-$name"
 done
@@ -48,13 +48,14 @@ check "the rest of input.lua is kept" contains "$HOME/.config/hypr/input.lua" "-
 
 new_home
 mkdir -p "$HOME/.local/bin"
+echo "# Apply an Xcursor theme of my own" >"$HOME/.local/bin/omarchy-cursor-set"
 echo mine >"$HOME/.local/bin/omarchy-cursor-menu"
 echo mine >"$HOME/.local/bin/omarchy-cursor-size"
 echo KEEP >"$HOME/data"
 echo 'export FIRST=1' >"$HOME/.profile"
 ln -s "$HOME/data" "$HOME/.profile.cursor-style.bak"
 "$ROOT/install.sh" >/dev/null
-check "someone else's command with an old name is kept" test -f "$HOME/.local/bin/omarchy-cursor-menu" -a -f "$HOME/.local/bin/omarchy-cursor-size"
+check "someone else's command with an old name is kept" test -f "$HOME/.local/bin/omarchy-cursor-set" -a -f "$HOME/.local/bin/omarchy-cursor-menu" -a -f "$HOME/.local/bin/omarchy-cursor-size"
 check "a backup is not written through a link" contains "$HOME/data" KEEP
 rm "$HOME/.profile.cursor-style.bak"
 echo 'export FIRST=1' >"$HOME/.profile"

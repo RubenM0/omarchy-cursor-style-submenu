@@ -2,17 +2,81 @@
 
 import fcntl
 import os
+import struct
 import subprocess
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 ICONS = Path.home() / ".local/share/icons"
 ROOTS = (ICONS, Path.home() / ".icons", Path("/usr/share/icons"))
 SCALED_PREFIX = "cursor-style-scaled-"
 SOURCE_KEY = "X-Cursor-Style-Source="
-STAGING_PREFIX = ".cursor-style-"
+STAGING = ICONS / ".cursor-style-staging"
 IMAGE_TYPE = 0xFFFD0002
+MAX_DIMENSION = 2048
+MAX_THEME_BYTES = 512 * 1024 * 1024
+PICTURE_OVERHEAD = 1024
+
+
+class PictureBudget:
+    def __init__(self):
+        self.remaining = MAX_THEME_BYTES
+
+    def spend(self, count):
+        self.remaining -= count
+        if self.remaining < 0:
+            raise ValueError("its pictures are too large")
+
+    def spend_picture(self, width, height):
+        if max(width, height) > MAX_DIMENSION:
+            raise ValueError("its pictures are too large")
+        self.spend(width * height * 4)
+
+
+class Image(NamedTuple):
+    size: int
+    width: int
+    height: int
+    hot_x: int
+    hot_y: int
+    delay: int
+    pixels: bytes
+
+
+def read_cursor(path, budget):
+    with path.open("rb") as file:
+        start = file.read(16)
+        if start[:4] != b"Xcur":
+            return None
+        header, _version, count = struct.unpack_from("<3I", start, 4)
+        if count * 12 > path.stat().st_size:
+            raise ValueError(f"{path.name} is cut short")
+        budget.spend(count * PICTURE_OVERHEAD)
+        file.seek(header)
+        images = [
+            read_image(file, path.name, size, position, budget)
+            for kind, size, position in struct.iter_unpack("<3I", file.read(count * 12))
+            if kind == IMAGE_TYPE
+        ]
+    if not images:
+        raise ValueError(f"{path.name} has no images")
+    return images
+
+
+def read_image(file, name, size, position, budget):
+    file.seek(position)
+    _header, kind, chunk_size, _version, width, height, hot_x, hot_y, delay = struct.unpack("<9I", file.read(36))
+    if kind != IMAGE_TYPE or chunk_size != size:
+        raise ValueError(f"{name} is damaged")
+    if not (size and width and height):
+        raise ValueError(f"{name} has an invalid image size")
+    budget.spend_picture(width, height)
+    pixels = file.read(width * height * 4)
+    if len(pixels) != width * height * 4:
+        raise ValueError(f"{name} is cut short")
+    return Image(size, width, height, hot_x, hot_y, delay, pixels)
 
 
 def config_dir():
@@ -58,6 +122,30 @@ def write_text(path, text):
     return True
 
 
+def write_all(texts):
+    """Write several files, putting the earlier ones back if one fails."""
+    before = {}
+    try:
+        for path, text in texts.items():
+            original = read_text(path) if path.exists() else None
+            write_text(path, text)
+            before[path] = original
+    except OSError:
+        for path, original in before.items():
+            if original is None:
+                path.unlink()
+            else:
+                write_text(path, original)
+        raise
+
+
+def staging_folder():
+    STAGING.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=STAGING))
+    folder.chmod(0o755)
+    return folder
+
+
 def exchange(first, second):
     subprocess.run(["mv", "--exchange", "--no-target-directory", "--", first, second], check=True)
 
@@ -66,6 +154,6 @@ def exchange(first, second):
 def cursor_lock():
     path = state_dir() / "cursor-style/lock"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w") as file:
+    with path.open("a") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
         yield

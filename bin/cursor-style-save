@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from cursor_style_common import config_dir, read_text, state_dir, usable_name, write_text
+from cursor_style_common import config_dir, read_text, state_dir, usable_name, write_all, write_text
 
 OLD_CURSOR_LINE = re.compile(
     r'^hl\.env\("(?:XCURSOR_THEME|HYPRCURSOR_THEME|XCURSOR_SIZE|HYPRCURSOR_SIZE)", "[^"\n]*"\)[ \t]*(?:\n|\Z)', re.M
@@ -34,8 +34,7 @@ def shell_string(value):
     return "'" + value.replace("'", "'\\''") + "'"
 
 
-def update_ini(path, section, updates):
-    original = read_text(path)
+def updated_ini(original, section, updates):
     newline = "\r\n" if "\r\n" in original else "\n"
     lines = original.replace("\r\n", "\n").removesuffix("\n").split("\n") if original else []
     header = f"[{section}]"
@@ -55,15 +54,16 @@ def update_ini(path, section, updates):
             lines[i] = f"{key}={updates[key]}"
             missing.pop(key, None)
     lines[end:end] = [f"{key}={value}" for key, value in missing.items()]
-    write_text(path, newline.join(lines) + newline)
+    return newline.join(lines) + newline
 
 
 def save_cursor(theme, loaded, size):
     if not (usable_name(theme) and usable_name(loaded)):
         sys.exit("That cursor theme name cannot be used.")
+    texts = {}
     hyprland = config_dir() / "hypr/hyprland.lua"
     if hyprland.exists():
-        write_text(hyprland, OLD_CURSOR_LINE.sub("", read_text(hyprland)))
+        texts[hyprland] = OLD_CURSOR_LINE.sub("", read_text(hyprland))
 
     lua = [
         "hl.config({ cursor = { enable_hyprcursor = false } })",
@@ -72,32 +72,34 @@ def save_cursor(theme, loaded, size):
         f'hl.env("HYPRCURSOR_SIZE", "{size}")',
     ]
     # shortcut: Omarchy runs every lua file here; move it if that loader stops.
-    write_text(state_dir() / "omarchy/toggles/hypr/cursor.lua", "\n".join(lua) + "\n")
+    texts[state_dir() / "omarchy/toggles/hypr/cursor.lua"] = "\n".join(lua) + "\n"
 
     gtk = {"gtk-cursor-theme-name": theme.replace("\\", "\\\\"), "gtk-cursor-theme-size": size}
     for version in ("3.0", "4.0"):
-        update_ini(config_dir() / f"gtk-{version}/settings.ini", "Settings", gtk)
+        path = config_dir() / f"gtk-{version}/settings.ini"
+        texts[path] = updated_ini(read_text(path), "Settings", gtk)
 
     fallback = Path.home() / ".icons/default/index.theme"
-    if not read_text(fallback):
-        write_text(fallback, "[Icon Theme]\nName=Default\nComment=Default Cursor Theme\n")
-    update_ini(fallback, "Icon Theme", {"Inherits": loaded})
+    index = read_text(fallback) or "[Icon Theme]\nName=Default\nComment=Default Cursor Theme\n"
+    texts[fallback] = updated_ini(index, "Icon Theme", {"Inherits": loaded})
 
-    write_text(state_dir() / "cursor-style/env", (
+    texts[state_dir() / "cursor-style/env"] = (
         f"export XCURSOR_THEME={shell_string(loaded)}\n"
         f"export XCURSOR_SIZE='{size}'\n"
         f"export HYPRCURSOR_SIZE='{size}'\n"
-    ))
+    )
+    try:
+        write_all(texts)
+    except OSError as error:
+        sys.exit(f"The cursor was not changed. {error}")
     print("; ".join(lua))
 
 
 def without_speed_block(text):
     lines = text.splitlines(keepends=True)
-    start = next((i for i, line in enumerate(lines) if line.startswith(SPEED_BEGIN)), None)
+    stop = next((i for i, line in enumerate(lines) if line.startswith(SPEED_END)), 0)
+    start = next((i for i in range(stop - 1, -1, -1) if lines[i].startswith(SPEED_BEGIN)), None)
     if start is None:
-        return text
-    stop = next((i for i in range(start, len(lines)) if lines[i].startswith(SPEED_END)), None)
-    if stop is None:
         return text
     if start > 0 and not lines[start - 1].strip():
         start -= 1

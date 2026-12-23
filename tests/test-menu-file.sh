@@ -47,6 +47,11 @@ check "an unfinished menu is reported" reload_broken
 before='{ "mine": {'
 check "an unfinished menu is left alone" unchanged
 
+before='{"appearance.cursor":{} "mine":{}}'
+echo "$before" >"$menu"
+check "a menu with a missing comma is reported" reload_broken
+check "a menu with a missing comma is left alone" unchanged
+
 echo '{}' >"$HOME/dotfile"
 ln -sf "$HOME/dotfile" "$menu"
 cursor-menu reload

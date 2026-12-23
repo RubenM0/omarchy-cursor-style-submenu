@@ -29,5 +29,5 @@ try_install() { install_from "$@" || true; }
 succeeded() { ((status == 0)); }
 failed_saying() { ((status != 0)) && [[ $output == *"$1"* ]]; }
 nothing_applied() { [[ ! -e $HOME/calls ]] || lacks "$HOME/calls" "setcursor"; }
-no_leftovers() { ! compgen -G "$icons/.cursor-style-*" >/dev/null && ! compgen -G "$HOME/.cache/cursor-style-*" >/dev/null; }
+no_leftovers() { ! compgen -G "$icons/.cursor-style-staging/*" >/dev/null && ! compgen -G "$HOME/.cache/cursor-style-*" >/dev/null; }
 only_installed() { [[ $(find "$icons" -mindepth 1 -maxdepth 1 -not -name 'cursor-style-scaled-*' -not -name default -printf '%f\n' | sort | paste -sd,) == "$1" ]]; }

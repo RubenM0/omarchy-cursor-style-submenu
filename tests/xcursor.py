@@ -29,7 +29,29 @@ def describe(path):
         print(f"{size}:{width}x{height}@{hot_x},{hot_y}/{delay}")
 
 
-if sys.argv[1] == "make":
+def mislabel(path, size):
+    with open(path, "r+b") as file:
+        data = bytearray(file.read())
+        for index in range(struct.unpack_from("<I", data, 12)[0]):
+            struct.pack_into("<I", data, 16 + 12 * index + 4, size)
+        file.seek(0)
+        file.write(data)
+
+
+def repeat_entries(path, count):
+    with open(path, "rb") as file:
+        data = file.read()
+    _, size, position = struct.unpack_from("<3I", data, 16)
+    entry = struct.pack("<3I", IMAGE, size, 16 + 12 * count)
+    with open(path, "wb") as file:
+        file.write(struct.pack("<4sIII", b"Xcur", 16, 0x10000, count) + entry * count + data[position:])
+
+
+if sys.argv[1] == "mislabel":
+    mislabel(sys.argv[2], int(sys.argv[3]))
+elif sys.argv[1] == "repeat":
+    repeat_entries(sys.argv[2], int(sys.argv[3]))
+elif sys.argv[1] == "make":
     cursors = os.path.join(sys.argv[2], "cursors")
     os.makedirs(cursors)
     write(os.path.join(cursors, "left_ptr"), [int(size) for size in sys.argv[3].split(",")], 2)

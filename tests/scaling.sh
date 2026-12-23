@@ -40,3 +40,17 @@ broken_output=$(cursor-style-set Broken 2>&1)
 check "an unreadable theme is applied unscaled" contains "$HOME/calls" "hyprctl setcursor Broken 64"
 says_why() { [[ $broken_output == *"Could not scale Broken"* ]]; }
 check "a scaling failure is reported" says_why
+
+refuses() {
+  local output
+  if output=$(ulimit -v 2000000; timeout 20 cursor-style-scale "$1" 64 2>&1); then
+    return 1
+  fi
+  [[ $output == *"Could not scale $1: "*"too large"* ]]
+}
+python3 "$ROOT/tests/xcursor.py" make "$icons/Mislabelled" 64
+python3 "$ROOT/tests/xcursor.py" mislabel "$icons/Mislabelled/cursors/left_ptr" 1
+check "a picture that would grow too large is refused" refuses Mislabelled
+python3 "$ROOT/tests/xcursor.py" make "$icons/Repeated" 128
+python3 "$ROOT/tests/xcursor.py" repeat "$icons/Repeated/cursors/left_ptr" 20000
+check "a small file that unpacks to too much data is refused" refuses Repeated

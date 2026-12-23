@@ -2,7 +2,7 @@
 
 Bugs found while building the plugin, what caused them and how they were fixed. If something looks wrong on your system, start with [the troubleshooting table](README.md#something-is-wrong).
 
-There are 73 entries: 70 fixed, 1 partly fixed and 2 left on purpose.
+There are 80 entries: 74 fixed, 1 partly fixed and 5 left on purpose.
 
 **How each bug was found:**
 
@@ -10,9 +10,9 @@ There are 73 entries: 70 fixed, 1 partly fixed and 2 left on purpose.
 - **Own testing:** found while building or trying a feature.
 - **Security check:** found by checking the code for security problems.
 - **Git history:** fixed before this log existed, and described from the commit.
-- **Review 1 to 4:** four rounds of someone trying to break the code in a throwaway copy, with a test for every problem. The first three covered switching, resizing, the menu and installing. The fourth covered removing. They reported 56 problems. Two of those were the same bug, so they share an entry.
+- **Review 1 to 5:** five rounds of someone trying to break the code in a throwaway copy, with a test for every problem. The first three covered switching, resizing, the menu and installing. The fourth covered removing, and the fifth covered grouping and typed sizes. They reported 63 problems. Two of those were the same bug, so they share an entry.
 
-Many of the review bugs need unusual conditions, such as a full disk or a hostile archive. The fixes made after review 4 have their own tests but haven't had another review.
+Many of the review bugs need unusual conditions, such as a full disk or a hostile archive. The fixes made after reviews 4 and 5 have tests but haven't had another review.
 
 **Test** names the file in `tests/` and the check to look for. A `$` in a check's name stands for the case being tested.
 
@@ -25,6 +25,7 @@ Many of the review bugs need unusual conditions, such as a full disk or a hostil
 - [Setting up and upgrading](#setting-up-and-upgrading) (4)
 - [Installing cursors](#installing-cursors) (14)
 - [Removing cursors](#removing-cursors) (10)
+- [Grouping and typed sizes](#grouping-and-typed-sizes) (7)
 - [Known limits](#known-limits)
 
 ## Switching and saving the choice
@@ -710,6 +711,73 @@ Code: `bin/cursor-style-remove`
 - **Fix:** Not changed. It is the same cursor in another format. See [the decision](design-decisions.md#remove-the-hyprcursor-version-too).
 - **Test:** `test-remove.sh`, “a cursor's Hyprland version is removed with it”
 - **Found by:** Review 4
+- **Status:** Left on purpose
+
+## Grouping and typed sizes
+
+Code: `bin/cursor-style-menu`, `bin/cursor-style-set`
+
+### BUG-074: Digits from another alphabet got past the size limit
+
+- **Problem:** A size such as `٢٠٠` was saved, which Hyprland can’t read.
+- **Cause:** In some languages, Bash counts those digits as 0 to 9.
+- **Fix:** Sizes are checked by the same rule in every language, in the menu and in a terminal.
+- **Test:** `test-switching.sh`, “digits from another alphabet are refused in a terminal”
+- **Found by:** Review 5
+- **Status:** Fixed
+
+### BUG-075: Pasting several lines used only the first
+
+- **Problem:** Pasting 36 and 999 on two lines set the size to 36.
+- **Cause:** Only the first line of the answer was read.
+- **Fix:** The whole answer has to be one number.
+- **Test:** `test-switching.sh`, “a typed size of '$name' changes nothing”
+- **Found by:** Review 5
+- **Status:** Fixed
+
+### BUG-076: Two spellings of a letter split a pack
+
+- **Problem:** “Straße” and “STRASSE” themes weren’t grouped.
+- **Cause:** Turning a name into lower case doesn’t cover every letter.
+- **Fix:** Names are compared with a rule made for this.
+- **Test:** `test-grouping.sh`, “letters with two spellings belong together”
+- **Found by:** Review 5
+- **Status:** Fixed
+
+### BUG-077: A size box that could not open looked like a cancel
+
+- **Problem:** Nothing happened and nothing was said.
+- **Cause:** Every failure was treated as leaving the box.
+- **Fix:** A notification says the menu could not be opened.
+- **Test:** `test-switching.sh`, “a size box that cannot open is explained”
+- **Found by:** Review 5
+- **Status:** Fixed
+
+### BUG-078: Internal row names can change
+
+- **Problem:** When a theme is added, another theme’s name inside the menu file can change.
+- **Cause:** Rows whose names look alike are numbered in order.
+- **Fix:** Not changed. The whole menu is rebuilt each time, so every row still picks the right theme.
+- **Test:** none
+- **Found by:** Review 5
+- **Status:** Left on purpose
+
+### BUG-079: “Cursors” can still appear as a label
+
+- **Problem:** A theme called `Cloud-cursors` shows as “Cursors” inside “Cloud”.
+- **Cause:** The word is only left out when something else remains.
+- **Fix:** Not changed. The other choice is two rows called “Standard”.
+- **Test:** none
+- **Found by:** Review 5
+- **Status:** Left on purpose
+
+### BUG-080: `tetoW` is shown as “Teto”
+
+- **Problem:** The review expected the folder name.
+- **Cause:** Its label is set by hand.
+- **Fix:** Not changed. It is a nicer name, and the folder name is in the description.
+- **Test:** `test-grouping.sh`, “a single theme stays on the main list”
+- **Found by:** Review 5
 - **Status:** Left on purpose
 
 ## Known limits

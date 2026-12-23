@@ -92,14 +92,24 @@ else:
 '
 }
 
+trimmed() {
+  local text=$1
+  text=${text#"${text%%[![:space:]]*}"}
+  text=${text%"${text##*[![:space:]]}"}
+  printf '%s\n' "$text"
+}
+
+is_whole_number() {
+  local LC_ALL=C
+  [[ $1 =~ ^[1-9][0-9]*$ ]]
+}
+
 # First Inherits= name, with surrounding whitespace removed. Spaces inside the
 # name stay: "DMZ White" is a theme, not two tokens.
 first_inherit() {
   local inherits=$1
   inherits=${inherits%%,*}
-  inherits=${inherits#"${inherits%%[![:space:]]*}"}
-  inherits=${inherits%"${inherits##*[![:space:]]}"}
-  printf '%s\n' "$inherits"
+  trimmed "$inherits"
 }
 
 # Hyprland needs a theme directory that contains cursors/. Omarchy's "default"
@@ -169,7 +179,7 @@ apply_cursor() {
   if [[ -z $inherits || $inherits == default ]]; then
     inherits=Adwaita
   fi
-  if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
+  if ! is_whole_number "$size"; then
     echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
   fi
@@ -264,6 +274,28 @@ else:
   fi
 }
 
+report_size_unchanged() {
+  omarchy-notification-send "Cursor size not changed" "$1" || true
+  echo "$1" >&2
+}
+
+typed_size() {
+  local size status=0
+  size=$(omarchy-menu-input "Cursor size (8 to 128)") || status=$?
+  if ((status == 1)); then
+    exit 130
+  elif ((status)); then
+    report_size_unchanged "The Omarchy menu could not be opened."
+    exit 1
+  fi
+  size=$(trimmed "$size")
+  if ! is_whole_number "$size" || ((${#size} > 3 || size < 8 || size > 128)); then
+    report_size_unchanged "Type a whole number from 8 to 128."
+    exit 2
+  fi
+  printf '%s\n' "$size"
+}
+
 cmd=$(basename "$0")
 if [[ ${1-} == --current || $cmd == cursor-style-current ]]; then
   cursor_current
@@ -278,6 +310,11 @@ fi
 if [[ $cmd == cursor-style-speed && $# -eq 0 ]]; then
   cursor_speed
   exit 0
+fi
+
+if [[ ${1-} == --size && ${2-} == custom ]]; then
+  size=$(typed_size)
+  set -- --size "$size"
 fi
 
 # cursor-style-remove calls this command while it holds the lock itself.
@@ -298,7 +335,7 @@ fi
 
 if [[ ${1-} == --size ]]; then
   size=${2-}
-  if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
+  if ! is_whole_number "$size"; then
     echo "Usage: cursor-style-set --size <pixels>" >&2
     exit 2
   fi
@@ -325,6 +362,7 @@ theme=${1-}
 if [[ -z $theme || $theme == -* || $theme == */* || $theme == *..* || $theme == *[[:cntrl:]]* ]]; then
   echo "Usage: cursor-style-set <theme-directory-name>" >&2
   echo "       cursor-style-set --size <pixels>" >&2
+  echo "       cursor-style-set --size custom" >&2
   echo "       cursor-style-set --speed <sensitivity>" >&2
   echo "       cursor-style-set --default" >&2
   echo "       cursor-style-current" >&2

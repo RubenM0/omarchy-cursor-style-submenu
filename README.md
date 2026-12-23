@@ -32,13 +32,15 @@ After adding or removing a theme by hand, reload the menu:
 cursor-menu reload
 ```
 
-That rescans those folders and reloads Appearance → Cursor, the same way `hyprctl reload` reloads Hyprland. Retrosmart packs stay grouped under Win-ish, Mac-ish, Cur-font, and Win 3D. Anything else is listed on the Cursor menu.
+That rescans those folders and reloads Appearance → Cursor, the same way `hyprctl reload` reloads Hyprland. Three or more themes that start with the same word share a submenu, so a pack such as Bibata takes up one row. Large packs are split further. Everything else is listed on the Cursor menu.
 
 ## A personal favourite cursor to get started
 
 - [Korkhon 2.0](https://www.gnome-look.org/p/2374211)
 
 ## Sizes
+
+Pick a size from the list, or **Custom…** to type any size from 8 to 128.
 
 Cursor themes contain pictures at fixed sizes, and Hyprland shows the nearest one. When a theme does not ship the size you pick, a scaled copy is made next to your themes as `cursor-style-scaled-<theme>-<size>`. The original theme is not changed, and only the copy in use is kept. Whole multiples stay crisp and other sizes are smoothed.
 
@@ -57,6 +59,7 @@ cursor-style-remove "Korkhon 2.0"
 cursor-style-set tetoW
 cursor-style-set --default
 cursor-style-set --size 32
+cursor-style-set --size custom
 cursor-style-set --speed 0.25
 cursor-style-set --speed 0
 cursor-style-current

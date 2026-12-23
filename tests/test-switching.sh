@@ -1,3 +1,6 @@
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
 new_home
 odd_name="It's a \"Test\" \$HOME"
 add_theme "Korkhon 2.0"
@@ -19,7 +22,6 @@ launched_env() {
 }
 launches_with() { [[ $(launched_env) == "$1" ]]; }
 
-cursor-style-set --size 32 >/dev/null 2>&1 || true
 rm -f "$HOME/calls"
 cursor-style-set "Korkhon 2.0" >/dev/null
 check "a launched app gets a theme with a space" launches_with "Korkhon 2.0|24"
@@ -32,3 +34,5 @@ printf 'export MINE=kept\n' >"$HOME/.profile"
 "$ROOT/install.sh" >/dev/null
 check "an existing .profile is used when there is no .bash_profile" contains "$HOME/.profile" "cursor-style"
 check "a .bash_profile is not created over an existing .profile" test ! -e "$HOME/.bash_profile"
+
+finish

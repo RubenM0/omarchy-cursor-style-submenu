@@ -1,0 +1,173 @@
+#!/usr/bin/python3 -IB
+"""Remove a cursor theme that was installed for this user."""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from cursor_style_common import ROOTS, cursor_lock, display_path, printable, removable_cursors, staging_folder
+
+SCRIPTS = Path(__file__).resolve().parent
+CURSOR_PARTS = {"cursors", "cursors_scalable", "hyprcursors"}
+
+
+class RemoveError(Exception):
+    title = "Cursor not removed"
+
+
+class IncompleteError(RemoveError):
+    title = "Cursor removed"
+
+
+def pick(names):
+    result = subprocess.run(
+        ["omarchy-menu-select", "Remove cursor", *names, "--", "--width", "520", "--maxheight", "520"],
+        stdout=subprocess.PIPE, text=True, check=False,
+    )
+    if result.returncode > 1:
+        raise RemoveError("The Omarchy menu could not be opened.")
+    return result.stdout.strip("\n")
+
+
+def notify(title, message):
+    try:
+        subprocess.run(["omarchy-notification-send", title, message], check=False)
+    except OSError:
+        pass
+
+
+def run(command, *arguments):
+    result = subprocess.run(
+        [SCRIPTS / command, *arguments],
+        stdout=subprocess.DEVNULL, env={**os.environ, "CURSOR_STYLE_LOCK_HELD": "1"}, check=False,
+    )
+    return result.returncode == 0
+
+
+def current_cursor():
+    result = subprocess.run([SCRIPTS / "cursor-style-current"], stdout=subprocess.PIPE, text=True, check=True)
+    name = result.stdout.strip("\n")
+    if not name:
+        raise RemoveError("Could not tell which cursor is in use, so nothing was removed.")
+    return name
+
+
+def cursor_files(name):
+    """Return the cursor files that a theme can load, including through links."""
+    cursors = next((root / name / "cursors" for root in ROOTS if (root / name / "cursors").is_dir()), None)
+    return {entry.name for entry in cursors.iterdir() if entry.exists()} if cursors else set()
+
+
+def part_to_remove(theme):
+    if theme.is_symlink():
+        return theme
+    other_icons = any(entry.is_dir() and entry.name not in CURSOR_PARTS for entry in theme.iterdir())
+    return theme / "cursors" if other_icons else theme
+
+
+def allow_deleting(path):
+    if path.is_symlink():
+        return
+    if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+        path.chmod(0o700)
+    for entry in path.iterdir():
+        if entry.is_dir():
+            allow_deleting(entry)
+
+
+def move_aside(target, moved):
+    root = next(root for root in ROOTS if target.is_relative_to(root))
+    allow_deleting(target)
+    aside = staging_folder(root) / "removed"
+    try:
+        target.rename(aside)
+    except OSError:
+        aside.parent.rmdir()
+        raise
+    moved.append((target, aside))
+
+
+def put_back(moved):
+    for target, aside in reversed(moved):
+        aside.rename(target)
+        aside.parent.rmdir()
+
+
+def delete(moved):
+    for _target, aside in moved:
+        if aside.is_symlink():
+            aside.unlink()
+        else:
+            shutil.rmtree(aside)
+        aside.parent.rmdir()
+
+
+def switch_if_needed(name, current, files_before):
+    files = cursor_files(current)
+    if current != name and files == files_before:
+        return
+    replacement = current if current == name and files else "--default"
+    if not run("cursor-style-set", replacement):
+        raise RemoveError(f"Switching to another cursor did not work, so {name} was not removed.")
+
+
+def remove(name):
+    with cursor_lock():
+        themes = removable_cursors().get(name)
+        if not themes:
+            if any((root / name / "cursors").is_dir() for root in ROOTS[2:]):
+                raise RemoveError(f"{name} is a system cursor in {ROOTS[2] / name}, so it was not removed.")
+            raise RemoveError(f"There is no installed cursor called {name}.")
+        current = current_cursor()
+        files_before = cursor_files(current)
+        targets = [part_to_remove(theme) for theme in themes]
+        where = " and ".join(display_path(target) for target in targets)
+        moved = []
+        try:
+            for target in targets:
+                move_aside(target, moved)
+            switch_if_needed(name, current, files_before)
+        except OSError as error:
+            put_back(moved)
+            raise RemoveError(f"{name} could not be removed from {where}. {error}") from error
+        except BaseException:
+            put_back(moved)
+            raise
+        try:
+            delete(moved)
+        except OSError as error:
+            raise IncompleteError(f"{name} was removed from {where}, but some files are left over. {error}") from error
+    if not run("cursor-menu", "reload"):
+        raise IncompleteError(f"{name} was removed from {where}, but the menu could not be refreshed.")
+    return where
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", nargs="?", help="Theme folder name. Opens a picker when left out.")
+    args = parser.parse_args()
+    try:
+        name = args.name
+        if name is None:
+            names = sorted(removable_cursors(), key=str.lower)
+            if not names:
+                raise RemoveError("No installed cursors to remove.")
+            name = pick(names)
+            if not name:
+                sys.exit(130)
+        where = remove(name)
+    except (RemoveError, OSError, subprocess.CalledProcessError) as error:
+        message = printable(str(error))
+        if args.name is None:
+            notify(getattr(error, "title", RemoveError.title), message)
+        sys.exit(message)
+    print(f"Removed {name} from {where}")
+    notify("Cursor removed", f"{name} from {where}")
+
+
+if __name__ == "__main__":
+    main()

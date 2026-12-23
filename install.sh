@@ -7,16 +7,23 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 BIN_DIR="${HOME}/.local/bin"
 
 install -d "$BIN_DIR"
-install -m 0755 "$ROOT/bin/cursor-style-set" "$BIN_DIR/cursor-style-set"
-install -m 0755 "$ROOT/bin/cursor-style-menu" "$BIN_DIR/cursor-style-menu"
-install -m 0755 "$ROOT/bin/cursor-style-scale" "$BIN_DIR/cursor-style-scale"
-install -m 0755 "$ROOT/bin/cursor-menu" "$BIN_DIR/cursor-menu"
+for command in cursor-menu cursor-style-{install,menu,remove,save,scale,set}; do
+  install -m 0755 "$ROOT/bin/$command" "$BIN_DIR/$command"
+done
+install -m 0644 "$ROOT/bin/cursor_style_common.py" "$BIN_DIR/cursor_style_common.py"
 ln -sfn cursor-style-set "$BIN_DIR/cursor-style-current"
 ln -sfn cursor-style-set "$BIN_DIR/cursor-style-size"
 ln -sfn cursor-style-set "$BIN_DIR/cursor-style-speed"
 
-for old in set menu current size speed; do
-  rm -f "$BIN_DIR/omarchy-cursor-$old"
+for old in set menu; do
+  if grep -qsxE '# Apply an Xcursor theme (or size )?and keep it across login\.|"""Build the Style > Cursor menu from cursor themes installed on this machine\.' "$BIN_DIR/omarchy-cursor-$old"; then
+    rm "$BIN_DIR/omarchy-cursor-$old"
+  fi
+done
+for old in current size speed; do
+  if [[ $(readlink "$BIN_DIR/omarchy-cursor-$old") == omarchy-cursor-set ]]; then
+    rm "$BIN_DIR/omarchy-cursor-$old"
+  fi
 done
 
 PROFILE="$HOME/.bash_profile"
@@ -26,19 +33,7 @@ for candidate in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
     break
   fi
 done
-if ! grep -qsF '# >>> cursor-style >>>' "$PROFILE"; then
-  if [[ -f $PROFILE ]]; then
-    cp "$PROFILE" "$PROFILE.cursor-style.bak"
-  fi
-  cat >>"$PROFILE" <<'BLOCK'
-
-# >>> cursor-style >>>
-if [ -r "${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/env" ]; then
-  . "${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/env"
-fi
-# <<< cursor-style <<<
-BLOCK
-fi
+"$BIN_DIR/cursor-style-save" profile "$PROFILE"
 
 "$BIN_DIR/cursor-menu" reload
 

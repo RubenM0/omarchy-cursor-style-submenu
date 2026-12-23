@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -IB
 """Build the Appearance > Cursor menu from cursor themes installed on this machine.
 
 Scans ~/.local/share/icons, ~/.icons, and /usr/share/icons for directories
@@ -9,15 +9,18 @@ running menu.
 
 import argparse
 import json
-import os
 import re
 import struct
 import sys
 from pathlib import Path
+from typing import NamedTuple
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from cursor_style_common import IMAGE_TYPE, ROOTS, SCALED_PREFIX, config_dir, read_text, removable_cursors, usable_name, write_text
 
 ICON = "\U000f01c0"
-IMAGE_TYPE = 0xFFFD0002
-SCALED_PREFIX = "cursor-style-scaled-"
+INSTALL_ACTION = "omarchy-launch-floating-terminal-with-presentation cursor-style-install"
+REMOVE_ACTION = "cursor-style-remove"
 # Hyprland pointer sensitivity. 0 is unmodified. Labels are what cursor-style-speed prints.
 SPEEDS = (
     ("n1", "-1"),
@@ -30,11 +33,7 @@ SPEEDS = (
     ("075", "0.75"),
     ("1", "1"),
 )
-ROOTS = (
-    Path.home() / ".local/share/icons",
-    Path.home() / ".icons",
-    Path("/usr/share/icons"),
-)
+TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|[{}\[\],:]|[^\s"{}\[\],:/]+|\S', re.S)
 
 # Familiar labels that the folder name does not already spell out.
 LOOSE_LABELS = {
@@ -67,53 +66,17 @@ WIN3D_VARIANTS = {
     "hand_stopwatch": 4,
     "hand_stopwatch-shadow": 5,
 }
-RESERVED = {"default", "size", "speed", "win-ish", "mac-ish", "cur-font", "win-3d"}
-
-
-def safe_theme_name(name):
-    if not name or name in {".", ".."} or name.startswith("."):
-        return False
-    if "/" in name or "\\" in name or ".." in name:
-        return False
-    return not any(ord(ch) < 32 for ch in name)
+RESERVED = {"default", "install", "remove", "size", "speed", "win-ish", "mac-ish", "cur-font", "win-3d"}
 
 
 def theme_dir(name):
-    if not safe_theme_name(name):
+    if not usable_name(name):
         return None
     for root in ROOTS:
         path = root / name
         if (path / "cursors").is_dir():
             return path
     return None
-
-
-def first_inherit(value):
-    return value.split(",", 1)[0].strip()
-
-
-def loadable_theme(name):
-    if theme_dir(name):
-        return name
-    if not name or name == "default":
-        inherit = "Adwaita"
-        index = Path("/usr/share/icons/default/index.theme")
-        if index.is_file():
-            for line in index.read_text(encoding="utf-8", errors="replace").splitlines():
-                if line.startswith("Inherits="):
-                    inherit = first_inherit(line.split("=", 1)[1]) or inherit
-                    break
-        return inherit if theme_dir(inherit) else "Adwaita"
-    for root in ROOTS:
-        index = root / name / "index.theme"
-        if not index.is_file():
-            continue
-        for line in index.read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.startswith("Inherits="):
-                inherit = first_inherit(line.split("=", 1)[1])
-                if theme_dir(inherit):
-                    return inherit
-    return name
 
 
 def shipped_sizes(name):
@@ -160,9 +123,7 @@ def discover():
             continue
         for entry in root.iterdir():
             name = entry.name
-            if name in found or name == "default" or name.startswith("."):
-                continue
-            if name.startswith(("-", SCALED_PREFIX)) or ".." in name or any(ord(ch) < 32 for ch in name):
+            if name in found or name == "default" or name.startswith(SCALED_PREFIX) or not usable_name(name):
                 continue
             if entry.is_dir() and (entry / "cursors").is_dir():
                 found[name] = entry
@@ -277,8 +238,13 @@ def static_rows():
             "checked": '[[ "$(cursor-style-current)" == default && "$(cursor-style-size)" == 24 ]]',
             "action": "cursor-style-set --default",
         }),
-        submenu("appearance.cursor.size", "Size", "Cursor Size"),
+        row("appearance.cursor.install", {"icon": ICON, "label": "Install…", "action": INSTALL_ACTION}),
+        row("install.style.cursor", {"icon": ICON, "label": "Cursor", "action": INSTALL_ACTION}),
     ]
+    if removable_cursors():
+        lines.append(row("appearance.cursor.remove", {"icon": ICON, "label": "Remove…", "action": REMOVE_ACTION}))
+        lines.append(row("remove.cursor", {"icon": ICON, "label": "Cursor", "action": REMOVE_ACTION}))
+    lines.append(submenu("appearance.cursor.size", "Size", "Cursor Size"))
     for size in size_choices():
         lines.append(row(f"appearance.cursor.size.{size}", {
             "icon": ICON,
@@ -365,41 +331,105 @@ def build():
     return "\n".join(lines) + "\n"
 
 
-def user_menu_path():
-    config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(config) / "omarchy/extensions/omarchy-menu.jsonc"
+class Member(NamedTuple):
+    key: str
+    start: int
+    value: int
+    end: int
+    after_comma: int
 
 
-def is_cursor_row(line):
-    return re.match(r'\s*"(appearance|style)\.cursor[."]', line) is not None
+def tokens(text, start=0):
+    for match in TOKEN.finditer(text, start):
+        if not match[0].startswith(("//", "/*")):
+            yield match
+
+
+def check_readable(text):
+    marks = [token[0] for token in tokens(text)]
+    kept = [mark for mark, following in zip(marks, [*marks[1:], ""]) if mark != "," or following not in ("}", "]")]
+    try:
+        readable = isinstance(json.loads(" ".join(kept)), dict)
+    except ValueError:
+        readable = False
+    if not readable:
+        raise SystemExit("The Omarchy menu file could not be read, so it was left alone.")
+
+
+def object_members(text, opening):
+    """Return the members of the object that starts at opening, and where it closes."""
+    members = []
+    depth = 0
+    key = value = None
+    end = opening
+    for token in tokens(text, opening):
+        mark = token[0]
+        if mark in ("}", "]"):
+            depth -= 1
+        closed = depth == 0 and mark == "}"
+        if key and (closed or (depth == 1 and mark == ",")):
+            members.append(Member(json.loads(key[0]), key.start(), value, end, 0 if closed else token.end()))
+            key = value = None
+        elif key is None and not closed:
+            key = token if depth else None
+        elif value is None and mark != ":":
+            value = token.start()
+        if closed:
+            return members, token.start()
+        if mark in ("{", "["):
+            depth += 1
+        end = token.end()
+    raise ValueError("the object does not end")
+
+
+def is_cursor_row(key):
+    return key.startswith(("appearance.cursor.", "style.cursor.")) or key in (
+        "appearance.cursor", "style.cursor", "install.style.cursor", "remove.cursor",
+    )
+
+
+def without_cursor_rows(text, opening):
+    members, _closing = object_members(text, opening)
+    for member in reversed(members):
+        if not is_cursor_row(member.key):
+            continue
+        start, end = member.start, member.after_comma or member.end
+        line_start = text.rfind("\n", 0, start) + 1
+        line_end = text.find("\n", end)
+        if line_end >= 0 and not text[line_start:start].strip() and not text[end:line_end].strip():
+            start, end = line_start, line_end + 1
+        text = text[:start] + text[end:]
+    return text
+
+
+def items_object(text, opening):
+    for member in object_members(text, opening)[0]:
+        if member.key == "items" and text[member.value] == "{":
+            return member.value
+    return opening
 
 
 def merged_menu(text, fragment):
-    kept = [line for line in text.splitlines() if not is_cursor_row(line)]
-    body = "\n".join(kept).rstrip()
-    idx = body.rfind("}")
-    if idx < 0:
-        raise SystemExit("no closing brace in the Omarchy menu file")
-    head = body[:idx].rstrip()
-    if head and not head.endswith("{") and not head.endswith(","):
-        head += ","
-    return head + "\n" + fragment.strip("\n") + "\n" + body[idx:]
+    first = next(tokens(text), None)
+    if first is None:
+        text = text.rstrip() + "\n{\n}\n" if text.strip() else "{\n}\n"
+        first = next(tokens(text))
+    check_readable(text)
+    text = without_cursor_rows(text, first.start())
+    opening = items_object(text, first.start())
+    text = without_cursor_rows(text, opening)
+    members, closing = object_members(text, opening)
+    if members and not members[-1].after_comma:
+        end = members[-1].end
+        text = text[:end] + "," + text[end:]
+        closing += 1
+    return text[:closing].rstrip() + "\n" + fragment.strip("\n") + "\n" + text[closing:]
 
 
 def reload_menu():
-    path = user_menu_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        path.write_text("{\n}\n", encoding="utf-8")
-    text = path.read_text(encoding="utf-8")
-    updated = merged_menu(text, build())
-    if not updated.endswith("\n"):
-        updated += "\n"
-    if updated == text:
-        return
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(updated, encoding="utf-8")
-    temporary.replace(path)
+    path = config_dir() / "omarchy/extensions/omarchy-menu.jsonc"
+    updated = merged_menu(read_text(path), build())
+    write_text(path, updated if updated.endswith("\n") else updated + "\n")
 
 
 def main():

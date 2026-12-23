@@ -41,3 +41,21 @@ cursor-style-current
 cursor-style-size
 cursor-style-speed
 ```
+
+## Upgrading
+
+Older versions installed commands named `omarchy-cursor-*`. Running `./install.sh` replaces them with `cursor-style-*` and moves the menu from Style to Appearance, where Omarchy 4.6 expects it.
+
+An [open Omarchy pull request](https://github.com/omacom/omarchy/pull/9539) adds a built-in cursor picker. If it ships, use one or the other, because both set the cursor at login.
+
+## Tests
+
+```bash
+tests/run.sh
+```
+
+The tests use a temporary home folder and stand-ins for the desktop commands, so they do not change your cursor.
+
+## Licence
+
+[MIT](LICENSE)

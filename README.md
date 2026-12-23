@@ -1,6 +1,6 @@
 # omarchy-cursor-style-submenu
 
-A personal problem with Omarchy's customisation is the lack of cursor customisation. This adds a Cursor row under Style in the Omarchy menu. Picking a cursor theme switches the cursor (who would've guessed). Omarchy default restores the default Adwaita and the 24 size. Size lets you change the cursor size. Speed changes pointer sensitivity from -1 to 1. 0 is Omarchy's default and does not change mouse acceleration.
+A personal problem with Omarchy's customisation is the lack of cursor customisation. This adds a Cursor row under Appearance in the Omarchy menu. Picking a cursor theme switches the cursor (who would've guessed). Omarchy default restores the default Adwaita and the 24 size. Size lets you change the cursor size. Speed changes pointer sensitivity from -1 to 1. 0 is Omarchy's default and does not change mouse acceleration.
 
 ## Install
 
@@ -20,7 +20,7 @@ After adding or removing a theme, reload the menu:
 cursor-menu reload
 ```
 
-That rescans those folders and reloads Style → Cursor, the same way `hyprctl reload` reloads Hyprland. Retrosmart packs stay grouped under Win-ish, Mac-ish, Cur-font, and Win 3D. Anything else is listed on the Cursor menu.
+That rescans those folders and reloads Appearance → Cursor, the same way `hyprctl reload` reloads Hyprland. Retrosmart packs stay grouped under Win-ish, Mac-ish, Cur-font, and Win 3D. Anything else is listed on the Cursor menu.
 
 ## A personal favourite cursor to get started
 
@@ -32,12 +32,30 @@ Switching also writes the GTK cursor settings and `~/.icons/default`, so XWaylan
 
 ```bash
 cursor-menu reload
-omarchy-cursor-set tetoW
-omarchy-cursor-set --default
-omarchy-cursor-set --size 32
-omarchy-cursor-set --speed 0.25
-omarchy-cursor-set --speed 0
-omarchy-cursor-current
-omarchy-cursor-size
-omarchy-cursor-speed
+cursor-style-set tetoW
+cursor-style-set --default
+cursor-style-set --size 32
+cursor-style-set --speed 0.25
+cursor-style-set --speed 0
+cursor-style-current
+cursor-style-size
+cursor-style-speed
 ```
+
+## Upgrading
+
+Older versions installed commands named `omarchy-cursor-*`. Running `./install.sh` replaces them with `cursor-style-*` and moves the menu from Style to Appearance, where Omarchy 4.6 expects it.
+
+An [open Omarchy pull request](https://github.com/omacom/omarchy/pull/9539) adds a built-in cursor picker. If it ships, use one or the other, because both set the cursor at login.
+
+## Tests
+
+```bash
+tests/run.sh
+```
+
+The tests use a temporary home folder and stand-ins for the desktop commands, so they do not change your cursor.
+
+## Licence
+
+[MIT](LICENSE)

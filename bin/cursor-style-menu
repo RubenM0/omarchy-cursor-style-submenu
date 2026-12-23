@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Style > Cursor menu from cursor themes installed on this machine.
+"""Build the Appearance > Cursor menu from cursor themes installed on this machine.
 
 Scans ~/.local/share/icons, ~/.icons, and /usr/share/icons for directories
 that contain cursors/. Retrosmart packs stay grouped. Every other theme is a
@@ -17,7 +17,7 @@ from pathlib import Path
 
 ICON = "\U000f01c0"
 IMAGE_TYPE = 0xFFFD0002
-# Hyprland pointer sensitivity. 0 is unmodified. Labels are what omarchy-cursor-speed prints.
+# Hyprland pointer sensitivity. 0 is unmodified. Labels are what cursor-style-speed prints.
 SPEEDS = (
     ("n1", "-1"),
     ("n075", "-0.75"),
@@ -222,8 +222,8 @@ def theme_row(key, label, theme):
     return row(key, {
         "icon": ICON,
         "label": label,
-        "checked": f'[[ "$(omarchy-cursor-current)" == {shell_single(theme)} ]]',
-        "action": f"omarchy-cursor-set {shell_single(theme)}",
+        "checked": f'[[ "$(cursor-style-current)" == {shell_single(theme)} ]]',
+        "action": f"cursor-style-set {shell_single(theme)}",
         "description": theme,
     })
 
@@ -269,33 +269,33 @@ def parse_win3d(name):
 
 def static_rows():
     lines = [
-        submenu("style.cursor", "Cursor", "Mouse Cursor"),
-        row("style.cursor.default", {
+        submenu("appearance.cursor", "Cursor", "Mouse Cursor"),
+        row("appearance.cursor.default", {
             "icon": ICON,
             "label": "Omarchy default",
-            "checked": '[[ "$(omarchy-cursor-current)" == default && "$(omarchy-cursor-size)" == 24 ]]',
-            "action": "omarchy-cursor-set --default",
+            "checked": '[[ "$(cursor-style-current)" == default && "$(cursor-style-size)" == 24 ]]',
+            "action": "cursor-style-set --default",
         }),
-        submenu("style.cursor.size", "Size", "Cursor Size"),
+        submenu("appearance.cursor.size", "Size", "Cursor Size"),
     ]
     for size in size_choices():
-        lines.append(row(f"style.cursor.size.{size}", {
+        lines.append(row(f"appearance.cursor.size.{size}", {
             "icon": ICON,
             "label": str(size),
-            "checked": f'[[ "$(omarchy-cursor-size)" == {size} ]]',
-            "action": f"omarchy-cursor-set --size {size}",
+            "checked": f'[[ "$(cursor-style-size)" == {size} ]]',
+            "action": f"cursor-style-set --size {size}",
         }))
-    lines.append(submenu("style.cursor.speed", "Speed", "Pointer Speed"))
+    lines.append(submenu("appearance.cursor.speed", "Speed", "Pointer Speed"))
     for item_id, label in SPEEDS:
         fields = {
             "icon": ICON,
             "label": label,
-            "checked": f'[[ "$(omarchy-cursor-speed)" == "{label}" ]]',
-            "action": f"omarchy-cursor-set --speed {label}",
+            "checked": f'[[ "$(cursor-style-speed)" == "{label}" ]]',
+            "action": f"cursor-style-set --speed {label}",
         }
         if label == "0":
             fields["description"] = "Omarchy default"
-        lines.append(row(f"style.cursor.speed.{item_id}", fields))
+        lines.append(row(f"appearance.cursor.speed.{item_id}", fields))
     return lines
 
 
@@ -305,7 +305,7 @@ def loose_rows(names):
     for name in sorted(names, key=lambda item: (item.lower(), item)):
         item_id = unique(LOOSE_IDS.get(name, slug(name)), taken)
         lines.append(theme_row(
-            f"style.cursor.{item_id}",
+            f"appearance.cursor.{item_id}",
             LOOSE_LABELS.get(name, name),
             name,
         ))
@@ -318,18 +318,18 @@ def group_rows(grouped):
         items = sorted(grouped[group_id], key=lambda item: variant_sort_key(item[0]))
         if not items:
             continue
-        lines.append(submenu(f"style.cursor.{group_id}", label, title))
+        lines.append(submenu(f"appearance.cursor.{group_id}", label, title))
         taken = set()
         for variant, theme in items:
             item_id = unique(slug(variant), taken)
-            lines.append(theme_row(f"style.cursor.{group_id}.{item_id}", pretty_variant(variant), theme))
+            lines.append(theme_row(f"appearance.cursor.{group_id}.{item_id}", pretty_variant(variant), theme))
     return lines
 
 
 def win3d_rows(win3d):
     if not win3d:
         return []
-    lines = [submenu("style.cursor.win-3d", "Win 3D", "Win 3D")]
+    lines = [submenu("appearance.cursor.win-3d", "Win 3D", "Win 3D")]
     colors = sorted(win3d, key=lambda color: (WIN3D_COLORS.get(color, 100), color))
     taken_colors = set()
     for color in colors:
@@ -339,7 +339,7 @@ def win3d_rows(win3d):
         color_id = unique(slug(color), taken_colors)
         label = pretty_words(color)
         lines.append(submenu(
-            f"style.cursor.win-3d.{color_id}",
+            f"appearance.cursor.win-3d.{color_id}",
             label,
             f"Win 3D {label}",
         ))
@@ -347,7 +347,7 @@ def win3d_rows(win3d):
         for variant, theme in items:
             item_id = unique(slug(variant) if variant else "pointer", taken)
             lines.append(theme_row(
-                f"style.cursor.win-3d.{color_id}.{item_id}",
+                f"appearance.cursor.win-3d.{color_id}.{item_id}",
                 pretty_variant(variant),
                 theme,
             ))
@@ -370,8 +370,7 @@ def user_menu_path():
 
 
 def is_cursor_row(line):
-    stripped = line.lstrip()
-    return stripped.startswith('"style.cursor":') or stripped.startswith('"style.cursor.')
+    return re.match(r'\s*"(appearance|style)\.cursor[."]', line) is not None
 
 
 def merged_menu(text, fragment):
@@ -403,7 +402,7 @@ def reload_menu():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate the Style > Cursor menu fragment.")
+    parser = argparse.ArgumentParser(description="Generate the Appearance > Cursor menu fragment.")
     parser.add_argument("output", nargs="?", help="Write the fragment to this path instead of stdout.")
     parser.add_argument("--reload", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--sizes", metavar="THEME", help="Print bitmap sizes shipped by THEME.")

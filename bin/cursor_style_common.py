@@ -27,6 +27,10 @@ def usable_name(name):
     return bool(name) and name.isprintable() and not name.startswith((".", "-")) and "/" not in name and ".." not in name
 
 
+def printable(text):
+    return "".join(character if character.isprintable() else "?" for character in text)
+
+
 def read_text(path):
     try:
         with open(path, encoding="utf-8", errors="surrogateescape", newline="") as file:

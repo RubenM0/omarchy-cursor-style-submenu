@@ -1,5 +1,6 @@
 """Build archives for the install tests: archives.py KIND OUTPUT"""
 
+import gzip
 import io
 import os
 import stat
@@ -46,6 +47,7 @@ KINDS = {
     "scaled-name": theme("cursor-style-scaled-X-24"),
     "dash": theme("-rf"),
     "newline": theme("a\nb"),
+    "escape-code": theme("Fresh Cursor") + [("Fresh Cursor/cursors/\x1b]0;x\x07", CURSOR, None)],
     "extra": theme("Fresh Cursor") + [("Fresh Cursor/run.sh", b"touch $HOME/ran", None), ("Fresh Cursor/cursors/nested/x", b"x", None)],
     "many": theme("Many") + [(f"Many/junk/{number}", b"", None) for number in range(20001)],
 }
@@ -70,6 +72,15 @@ def write_zip(path, entries):
             archive.writestr(info, link.encode() if link else data)
 
 
+def write_hidden_bomb(path, kind):
+    with gzip.open(path, "wb", compresslevel=1) as file:
+        info = tarfile.TarInfo("hidden")
+        info.type, info.size = kind, 1200 * 1024 * 1024
+        file.write(info.tobuf(tarfile.GNU_FORMAT))
+        for _ in range(1200):
+            file.write(bytes(1024 * 1024))
+
+
 def write_bomb(path):
     with tarfile.open(path, "w:gz", compresslevel=1) as archive:
         for name, data, link in theme("Bomb"):
@@ -87,6 +98,10 @@ def write_bomb(path):
 kind, output = sys.argv[1:]
 if kind == "bomb":
     write_bomb(output)
+elif kind == "skipped-bomb":
+    write_hidden_bomb(output, b"Z")
+elif kind == "header-bomb":
+    write_hidden_bomb(output, tarfile.GNUTYPE_LONGNAME)
 elif output.endswith(".zip"):
     write_zip(output, KINDS[kind])
 else:

@@ -57,6 +57,9 @@ check "a picture that would grow too large is refused" refuses Mislabelled
 python3 "$ROOT/tests/xcursor.py" make "$icons/Repeated" 128
 python3 "$ROOT/tests/xcursor.py" repeat "$icons/Repeated/cursors/left_ptr" 20000
 check "a small file that unpacks to too much data is refused" refuses Repeated
+python3 "$ROOT/tests/xcursor.py" make "$icons/Countless" 1
+python3 "$ROOT/tests/xcursor.py" repeat "$icons/Countless/cursors/left_ptr" 6000000
+check "a file listing millions of tiny pictures is refused" refuses Countless
 
 cursor-style-scale "Pixel 3" 48 >/dev/null
 cursor-style-scale "Pixel 3" 48 --factors 3 >/dev/null
@@ -87,5 +90,10 @@ check "a padded file is not read into memory" reads_little
 mkdir -p "$icons/.cursor-style-abandoned/cursors"
 cursor-style-set "Pixel 3" >/dev/null
 check "work left by an interrupted run is removed" test ! -e "$icons/.cursor-style-abandoned"
+
+add_theme Escape
+printf 'Xcur\x10' >"$icons/Escape/cursors/"$'\e]0;x\a'
+no_escape_codes() { ! cursor-style-scale Escape 96 2>&1 | grep -qP '\x1b'; }
+check "file names cannot send control codes to the terminal" no_escape_codes
 
 finish

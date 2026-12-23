@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from cursor_style_common import ICONS, IMAGE_TYPE, ROOTS, SCALED_PREFIX, SOURCE_KEY, STAGING_PREFIX, exchange, read_text
+from cursor_style_common import ICONS, IMAGE_TYPE, ROOTS, SCALED_PREFIX, SOURCE_KEY, STAGING_PREFIX, exchange, printable, read_text
 
 MAX_DIMENSION = 2048
 MAX_THEME_BYTES = 512 * 1024 * 1024
+PICTURE_OVERHEAD = 1024
 
 
 class Budget:
@@ -56,7 +57,7 @@ def read_cursor(path, budget):
         header, _version, count = struct.unpack_from("<3I", start, 4)
         if count * 12 > path.stat().st_size:
             raise ValueError(f"{path.name} is cut short")
-        budget.spend(count * 12)
+        budget.spend(count * PICTURE_OVERHEAD)
         file.seek(header)
         images = [
             read_image(file, path.name, size, position, budget)
@@ -234,7 +235,7 @@ def main():
     try:
         print(build(args.theme, args.size, args.factors))
     except (OSError, ValueError, struct.error, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"Could not scale {args.theme}: {error}\n")
+        parser.exit(1, printable(f"Could not scale {args.theme}: {error}") + "\n")
 
 
 if __name__ == "__main__":

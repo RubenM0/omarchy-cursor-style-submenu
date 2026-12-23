@@ -2,11 +2,14 @@
 """Install cursor themes from a store page, a direct link or a local archive."""
 
 import argparse
+import bz2
+import gzip
 import hashlib
 import json
 import lzma
 import os
 import re
+import resource
 import shlex
 import shutil
 import signal
@@ -18,13 +21,15 @@ import tarfile
 import tempfile
 import zipfile
 import zlib
+from compression import zstd
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.append(str(SCRIPTS))
-from cursor_style_common import ICONS, ROOTS, SCALED_PREFIX, STAGING_PREFIX, cursor_lock, exchange, usable_name
+from cursor_style_common import ICONS, ROOTS, SCALED_PREFIX, STAGING_PREFIX, cursor_lock, exchange, printable, usable_name
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 RESERVED_NAMES = {"default", "hicolor"}
@@ -36,8 +41,10 @@ MAX_DOWNLOAD = 100 * 1024 * 1024
 MAX_LISTING = 5 * 1024 * 1024
 MAX_UNPACKED = 1024 * 1024 * 1024
 MAX_FILES = 20_000
+MAX_MEMORY = 1024 * 1024 * 1024
 MAX_LINK = 4096
 CHUNK = 1024 * 1024
+COMPRESSIONS = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\0", lzma.open), (b"\x28\xb5\x2f\xfd", zstd.open))
 
 
 class InstallError(Exception):
@@ -76,6 +83,31 @@ class Budget:
                 target.write(chunk)
 
 
+class LimitedReader:
+    """Count everything that is unpacked, including entries that are skipped."""
+
+    def __init__(self, file):
+        self.file = file
+        self.budget = Budget()
+
+    def read(self, count):
+        data = self.file.read(count)
+        self.budget.spend_bytes(len(data))
+        return data
+
+
+@contextmanager
+def limited_memory():
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    resource.setrlimit(resource.RLIMIT_AS, (MAX_MEMORY, hard))
+    try:
+        yield
+    except MemoryError as error:
+        raise InstallError("The archive is too large once unpacked.") from error
+    finally:
+        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
+
+
 def gum(*arguments, options=None):
     result = subprocess.run(
         ["gum", *arguments],
@@ -106,10 +138,6 @@ def fetch(url, path, limit):
         raise InstallError(f"The download is larger than {limit // 1024 // 1024} MB.")
     if result.returncode != 0 or not path.exists():
         raise InstallError(f"The download failed. {printable(result.stderr.strip())}")
-
-
-def printable(text):
-    return "".join(character if character.isprintable() else "?" for character in text)
 
 
 def store_page_id(url):
@@ -255,14 +283,19 @@ def unpack_members(members, destination):
 def unpack(path, destination):
     destination.mkdir()
     try:
-        if zipfile.is_zipfile(path) and not tarfile.is_tarfile(path):
-            with zipfile.ZipFile(path) as archive:
-                unpack_members(zip_members(archive), destination)
-        else:
-            with tarfile.open(path, "r|*") as archive:
-                unpack_members(tar_members(archive), destination)
+        with limited_memory(), path.open("rb") as file:
+            start = file.read(6)
+            file.seek(0)
+            if start.startswith(b"PK"):
+                with zipfile.ZipFile(file) as archive:
+                    unpack_members(zip_members(archive), destination)
+            else:
+                opener = next((opener for magic, opener in COMPRESSIONS if start.startswith(magic)), None)
+                with opener(file) if opener else file as unpacked:
+                    with tarfile.open(fileobj=LimitedReader(unpacked), mode="r|") as archive:
+                        unpack_members(tar_members(archive), destination)
     except (
-        tarfile.TarError, zipfile.BadZipFile, zlib.error, lzma.LZMAError,
+        tarfile.TarError, zipfile.BadZipFile, gzip.BadGzipFile, zlib.error, lzma.LZMAError, zstd.ZstdError,
         EOFError, NotImplementedError, RuntimeError, struct.error,
     ) as error:
         raise InstallError("That file is not a tar or zip archive that can be read.") from error
@@ -307,7 +340,7 @@ def copy_cursors(source, target, root, budget):
     for name, entry in entries.items():
         budget.spend_file()
         real = entry.resolve()
-        if not real.is_relative_to(root) or not is_cursor(real):
+        if not name.isprintable() or not real.is_relative_to(root) or not is_cursor(real):
             continue
         link = os.readlink(entry) if entry.is_symlink() else ""
         if link in entries and link != name:

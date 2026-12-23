@@ -29,6 +29,10 @@ shift
 while [[ $# -gt 0 && $1 != -- ]]; do printf "%s\n" "$1" >>"$HOME/picker"; shift; done
 [[ -s $HOME/pick ]] || exit 1
 cat "$HOME/pick"'
+stub omarchy-menu-input '
+[[ ! -e $HOME/typing ]] || { touch "$HOME/asked"; until [[ ! -e $HOME/typing ]]; do sleep 0.02; done; }
+[[ -s $HOME/typed ]] || exit 1
+cat "$HOME/typed"'
 stub systemd-run 'echo "systemd-run $*" >>"$HOME/calls"'
 stub xsetroot 'exit 0'
 stub dbus-update-activation-environment 'exit 0'

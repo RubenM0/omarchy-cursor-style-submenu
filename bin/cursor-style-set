@@ -264,6 +264,18 @@ else:
   fi
 }
 
+typed_size() {
+  local size message="Type a whole number from 8 to 128."
+  size=$(omarchy-menu-input "Cursor size (8 to 128)") || exit 130
+  read -r size <<<"$size"
+  if [[ ! $size =~ ^[1-9][0-9]{0,2}$ ]] || ((size < 8 || size > 128)); then
+    omarchy-notification-send "Cursor size not changed" "$message" || true
+    echo "$message" >&2
+    exit 2
+  fi
+  printf '%s\n' "$size"
+}
+
 cmd=$(basename "$0")
 if [[ ${1-} == --current || $cmd == cursor-style-current ]]; then
   cursor_current
@@ -278,6 +290,11 @@ fi
 if [[ $cmd == cursor-style-speed && $# -eq 0 ]]; then
   cursor_speed
   exit 0
+fi
+
+if [[ ${1-} == --size && ${2-} == custom ]]; then
+  size=$(typed_size)
+  set -- --size "$size"
 fi
 
 # cursor-style-remove calls this command while it holds the lock itself.
@@ -325,6 +342,7 @@ theme=${1-}
 if [[ -z $theme || $theme == -* || $theme == */* || $theme == *..* || $theme == *[[:cntrl:]]* ]]; then
   echo "Usage: cursor-style-set <theme-directory-name>" >&2
   echo "       cursor-style-set --size <pixels>" >&2
+  echo "       cursor-style-set --size custom" >&2
   echo "       cursor-style-set --speed <sensitivity>" >&2
   echo "       cursor-style-set --default" >&2
   echo "       cursor-style-current" >&2

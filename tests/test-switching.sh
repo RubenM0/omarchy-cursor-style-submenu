@@ -27,6 +27,45 @@ cursor-style-set "Korkhon 2.0" >/dev/null
 check "a launched app gets a theme with a space" launches_with "Korkhon 2.0|24"
 cursor-style-set "$odd_name" >/dev/null
 check "a launched app gets a theme with quotes and a dollar" launches_with "$odd_name|24"
+size_after_typing() {
+  cursor-style-set --size 24 >/dev/null
+  rm -f "$HOME/notifications"
+  printf '%s' "$1" >"$HOME/typed"
+  cursor-style-set --size custom >/dev/null 2>&1 || true
+  cursor-style-size
+}
+for size in 8 36 128 " 36 "; do
+  check "a typed size of '$size' is used" test "$(size_after_typing "$size")" = "${size// /}"
+done
+for size in 7 129 0 -36 "3 6" 036 36.5 36px big 99999999999999999999; do
+  check "a typed size of '$size' changes nothing" test "$(size_after_typing "$size")" = 24
+  check "a typed size of '$size' is explained" contains "$HOME/notifications" "8 to 128"
+done
+check "leaving the size box changes nothing" test "$(size_after_typing "")" = 24
+check "leaving the size box says nothing" test ! -e "$HOME/notifications"
+contains_custom_row() { cursor-style-menu | grep -q '"appearance.cursor.size.custom".*--size custom'; }
+check "Custom is in the Size menu" contains_custom_row
+custom_is_checked() {
+  local test
+  test=$(cursor-style-menu | python3 -c 'import json, sys; print(json.loads("{" + sys.stdin.read().rstrip().rstrip(",") + "}")["appearance.cursor.size.custom"]["checked"])')
+  bash -c "$test"
+}
+custom_is_unchecked() { ! custom_is_checked; }
+check "Custom is not ticked for a listed size" custom_is_unchecked
+size_after_typing 36 >/dev/null
+check "Custom is ticked for any other size" custom_is_checked
+
+touch "$HOME/typing"
+cursor-style-set --size custom >/dev/null 2>&1 &
+typing=$!
+for _ in {1..100}; do [[ ! -e $HOME/asked ]] || break; sleep 0.02; done
+switches_while_typing() { [[ -e $HOME/asked ]] && timeout 10 cursor-style-set "Korkhon 2.0" >/dev/null; }
+check "another switch works while the size box is open" switches_while_typing
+rm "$HOME/typing"
+wait "$typing" || true
+current=$(cursor-style-current)
+check "a typed size keeps the cursor picked meanwhile" test "$current|$(cursor-style-size)" = "Korkhon 2.0|36"
+
 check "switching does not restart the shell" lacks "$HOME/calls" "restart shell"
 
 new_home

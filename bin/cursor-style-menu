@@ -219,6 +219,13 @@ def static_rows():
             "checked": f'[[ "$(cursor-style-size)" == {size} ]]',
             "action": f"cursor-style-set --size {size}",
         }))
+    listed = " ".join(map(str, size_choices()))
+    lines.append(row("appearance.cursor.size.custom", {
+        "icon": ICON,
+        "label": "Custom…",
+        "checked": f'[[ " {listed} " != *" $(cursor-style-size) "* ]]',
+        "action": "cursor-style-set --size custom",
+    }))
     lines.append(submenu("appearance.cursor.speed", "Speed", "Pointer Speed"))
     for item_id, label in SPEEDS:
         fields = {

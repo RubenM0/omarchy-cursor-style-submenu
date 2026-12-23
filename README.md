@@ -12,9 +12,17 @@ cd omarchy-cursor-style-submenu
 
 ## Themes
 
-Put each theme in `~/.local/share/icons/` (or `~/.icons/`). Themes already in `/usr/share/icons/` are included too. The folder name is the theme name. A theme is a folder that contains `cursors/`.
+Pick **Install…** in Appearance → Cursor, or **Cursor** in Install → Style. Then give it one of these:
 
-After adding or removing a theme, reload the menu:
+- a page from [GNOME-Look](https://www.gnome-look.org/browse?cat=107), Pling or OpenDesktop
+- a direct `https` link to an archive
+- the path of an archive you already have
+
+It works with tar and zip archives. Only the cursor files are copied, nothing in the archive is run, and it asks before replacing a theme you already have. Downloads can be up to 100 MB. It needs `curl` and `gum`, which come with Omarchy.
+
+You can also do it by hand. Put each theme in `~/.local/share/icons/` (or `~/.icons/`). Themes already in `/usr/share/icons/` are included too. The folder name is the theme name. A theme is a folder that contains `cursors/`.
+
+After adding or removing a theme by hand, reload the menu:
 
 ```bash
 cursor-menu reload
@@ -40,6 +48,7 @@ Switching also writes the GTK cursor settings and `~/.icons/default`, so XWaylan
 
 ```bash
 cursor-menu reload
+cursor-style-install https://www.gnome-look.org/p/2374211
 cursor-style-set tetoW
 cursor-style-set --default
 cursor-style-set --size 32

@@ -39,7 +39,7 @@ if [[ $1 == set ]]; then
   if [[ $4 == *$quote* ]]; then quote="\""; value=${value//\"/\\\"}; fi
   printf "%s\n" "$quote$value$quote" >"$store"
 else
-  cat "$store" 2>/dev/null
+  cat "$store" 2>/dev/null || { [[ $3 != cursor-theme ]] || printf "\\x27default\\x27\n"; }
 fi'
 
 new_home() {

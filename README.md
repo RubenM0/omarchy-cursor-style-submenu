@@ -22,7 +22,7 @@ It works with tar and zip archives. Only the cursor files are copied, nothing in
 
 It tells you which folder each theme was installed in, so you can look at the files or change them yourself.
 
-To remove one, pick **Remove…** in Appearance → Cursor, or **Cursor** in the Remove menu. There is no undo, so you would have to install it again. Removing the cursor you are using switches to Omarchy's default first. Only cursors in your own folders are offered. If a theme also has other icons, only its cursors are removed, and if it is a link, only the link is. The message says which folder was removed.
+To remove one, pick **Remove…** in Appearance → Cursor, or **Cursor** in the Remove menu. There is no undo, so you would have to install it again. Removing the cursor you are using switches to Omarchy's default first. Only cursors in your own folders are offered. Its Hyprland version goes with it. If a theme also has other icons, only its cursors are removed, and if it is a link, only the link is. The message says which folder was removed.
 
 You can also do it by hand. Put each theme in `~/.local/share/icons/` (or `~/.icons/`). Themes already in `/usr/share/icons/` are included too. The folder name is the theme name. A theme is a folder that contains `cursors/`.
 

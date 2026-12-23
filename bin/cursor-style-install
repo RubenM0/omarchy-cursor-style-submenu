@@ -409,7 +409,13 @@ def install(source, installed):
         budget = Budget()
         for name, theme in find_themes(root, archive_name).items():
             existing = next((icons / name for icons in ROOTS if (icons / name / "cursors").is_dir()), None)
-            if existing and not confirm(f"{name} is already installed in {display_path(existing)}. Replace it?"):
+            question = f"{name} is already installed in {display_path(existing or ICONS / name)}. Replace it?"
+            if existing and existing != ICONS / name:
+                question = (
+                    f"{name} is already in {display_path(existing)}. "
+                    f"Install this one in {display_path(ICONS / name)} and use it instead?"
+                )
+            if existing and not confirm(question):
                 print(f"Kept the {name} you already have in {display_path(existing)}")
                 continue
             with cursor_lock():

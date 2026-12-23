@@ -22,7 +22,6 @@ launched_env() {
 }
 launches_with() { [[ $(launched_env) == "$1" ]]; }
 
-cursor-style-set --size 32 >/dev/null 2>&1 || true
 rm -f "$HOME/calls"
 cursor-style-set "Korkhon 2.0" >/dev/null
 check "a launched app gets a theme with a space" launches_with "Korkhon 2.0|24"

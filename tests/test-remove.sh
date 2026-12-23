@@ -125,5 +125,100 @@ add_theme Quiet
 stub omarchy-notification-send 'exit 1'
 remove Quiet
 check "a failed notification does not fail the removal" succeeded
+stub omarchy-notification-send 'printf "%s\n" "$*" >>"$HOME/notifications"'
+
+start
+ln -s Used "$icons/Alias"
+cursor-style-set Alias >/dev/null
+remove Used
+check "removing what the current cursor links to switches to the default" theme_is default
+start
+mkdir -p "$icons/Variant/cursors"
+ln -s ../../Used/cursors/left_ptr "$icons/Variant/cursors/left_ptr"
+cursor-style-set Variant >/dev/null
+remove Used
+check "removing files the current cursor borrows switches to the default" theme_is default
+
+start
+mkdir -p "$HOME/.icons"
+ln -s "$icons/It's spare" "$HOME/.icons/It's spare"
+remove "It's spare"
+check "a link with the same name is removed too" test ! -L "$HOME/.icons/It's spare"
+
+start
+mkdir "$icons/Used/hyprcursors"
+touch "$icons/Used/manifest.hl"
+remove Used
+check "a cursor's Hyprland version is removed with it" test ! -e "$icons/Used"
+
+start
+cp "$WORK/stubs/gsettings" "$WORK/gsettings"
+stub gsettings 'exit 1'
+remove Used
+check "not knowing the current cursor stops the removal" failed_saying "which cursor is in use"
+check "not knowing the current cursor keeps the theme" test -d "$icons/Used"
+cp "$WORK/gsettings" "$WORK/stubs/gsettings"
+
+mkdir -p "$HOME/.icons/It's spare/apps"
+cp -r "$icons/It's spare/cursors" "$HOME/.icons/It's spare/"
+chmod a-w "$HOME/.icons/It's spare"
+remove "It's spare"
+chmod u+w "$HOME/.icons/It's spare"
+check "a failure in one folder is reported" failed_saying "could not be removed"
+check "a failure in one folder puts the other back" test -f "$icons/It's spare/cursors/left_ptr" -a -f "$HOME/.icons/It's spare/cursors/left_ptr"
+check "putting folders back leaves nothing behind" no_leftovers
+
+mkdir -p "$HOME/.icons/.cursor-style-staging/abandoned"
+cursor-style-set Used >/dev/null
+check "work left in the older icons folder is removed" test ! -e "$HOME/.icons/.cursor-style-staging"
+
+start
+mkdir -p "$icons/Used/apps"
+echo Used >"$HOME/pick"
+stub omarchy 'exit 1'
+remove
+check "a menu that cannot be refreshed is reported" failed_saying "menu could not be refreshed"
+check "the notification still says it was removed" contains "$HOME/notifications" "Cursor removed"
+check "the notification names what was removed" contains "$HOME/notifications" "~/.local/share/icons/Used/cursors"
+stub omarchy 'echo "omarchy $*" >>"$HOME/calls"'
+
+wait_for_lock() {
+  for _ in {1..100}; do
+    if grep -qs lock "/proc/$1/wchan"; then return; fi
+    sleep 0.05
+  done
+}
+start
+add_theme New
+exec {held}>>"$HOME/.local/state/cursor-style/lock"
+flock "$held"
+cursor-style-remove Used >"$HOME/first" 2>&1 {held}>&- &
+first=$!
+wait_for_lock "$first"
+printf "'New'\n" >"$HOME/gsettings-cursor-theme"
+flock -u "$held"
+wait "$first"
+check "a cursor picked while waiting is kept" theme_is New
+
+flock "$held"
+cursor-style-remove "It's spare" >"$HOME/first" 2>&1 {held}>&- &
+first=$!
+cursor-style-remove "It's spare" >"$HOME/second" 2>&1 {held}>&- &
+second=$!
+wait_for_lock "$first"
+wait_for_lock "$second"
+flock -u "$held"
+failed=0
+wait "$first" || failed=$((failed + 1))
+wait "$second" || failed=$((failed + 1))
+check "of two removals of one cursor, one reports it is gone" test "$failed" = 1
+
+add_theme Adwaita
+cursor-style-set Adwaita >/dev/null
+stub omarchy '[[ ! -e $HOME/pause ]] || { rm "$HOME/pause"; cursor-style-set New >/dev/null; }'
+touch "$HOME/pause"
+remove Adwaita
+check "a cursor picked during the menu refresh is kept" theme_is New
+stub omarchy 'echo "omarchy $*" >>"$HOME/calls"'
 
 finish

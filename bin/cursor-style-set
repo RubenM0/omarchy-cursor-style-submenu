@@ -173,7 +173,6 @@ apply_cursor() {
     echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
   fi
-  rm -rf "$HOME/.local/share/icons/.cursor-style-staging" || true
   if scaled=$("$SCRIPT_DIR/cursor-style-scale" "$inherits" "$size" --factors "$(monitor_factor)") &&
     [[ $scaled != "$inherits" ]]; then
     theme=$scaled
@@ -281,11 +280,15 @@ if [[ $cmd == cursor-style-speed && $# -eq 0 ]]; then
   exit 0
 fi
 
-mkdir -p "$(dirname "$LOCK")"
-exec {lock}>>"$LOCK"
-if ! flock --wait 30 "$lock"; then
-  echo "Another cursor change is still running." >&2
-  exit 1
+# cursor-style-remove calls this command while it holds the lock itself.
+if [[ ${CURSOR_STYLE_LOCK_HELD-} != 1 ]]; then
+  mkdir -p "$(dirname "$LOCK")"
+  exec {lock}>>"$LOCK"
+  if ! flock --wait 30 "$lock"; then
+    echo "Another cursor change is still running." >&2
+    exit 1
+  fi
+  rm -rf "$HOME/.local/share/icons/.cursor-style-staging" "$HOME/.icons/.cursor-style-staging" || true
 fi
 
 if [[ ${1-} == --default ]]; then

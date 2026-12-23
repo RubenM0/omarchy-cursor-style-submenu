@@ -49,4 +49,13 @@ try_install "$HOME/two.tar.gz"
 names_kept_folder() { [[ $output == *"Kept the Dark you already have in ~/.local/share/icons/Dark"* ]]; }
 check "a kept theme is listed with its folder" names_kept_folder
 
+start_install_home
+add_theme "Fresh Cursor"
+mkdir -p "$HOME/.icons"
+mv "$icons/Fresh Cursor" "$HOME/.icons/"
+archive one "$HOME/one.tar.gz"
+try_install "$HOME/one.tar.gz"
+names_both_folders() { contains "$HOME/gum-calls" "~/.icons/Fresh Cursor" && contains "$HOME/gum-calls" "~/.local/share/icons/Fresh Cursor"; }
+check "installing over a cursor kept elsewhere names both folders" names_both_folders
+
 finish

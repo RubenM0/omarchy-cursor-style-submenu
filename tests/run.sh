@@ -24,10 +24,10 @@ stub() {
 }
 
 mkdir -p "$WORK/stubs"
-stub omarchy 'exit 0'
+stub omarchy 'echo "omarchy $*" >>"$HOME/calls"'
 stub hyprctl 'echo "hyprctl $*" >>"$HOME/calls"'
 stub systemctl 'exit 0'
-stub systemd-run 'exit 0'
+stub systemd-run 'echo "systemd-run $*" >>"$HOME/calls"'
 stub xsetroot 'exit 0'
 stub dbus-update-activation-environment 'exit 0'
 stub gsettings '
@@ -42,8 +42,7 @@ new_home() {
 }
 
 add_theme() {
-  mkdir -p "$HOME/.local/share/icons/$1/cursors"
-  printf 'cursor' >"$HOME/.local/share/icons/$1/cursors/left_ptr"
+  python3 "$ROOT/tests/xcursor.py" make "$HOME/.local/share/icons/$1" 24,48
 }
 
 menu_file() { echo "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"; }
@@ -51,6 +50,8 @@ contains() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
 
 source "$ROOT/tests/install-script.sh"
+source "$ROOT/tests/switching.sh"
+source "$ROOT/tests/scaling.sh"
 
 echo
 if ((failures)); then

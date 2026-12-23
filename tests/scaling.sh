@@ -1,0 +1,56 @@
+new_home
+icons="$HOME/.local/share/icons"
+python3 "$ROOT/tests/xcursor.py" make "$icons/Pixel 3" 32
+python3 "$ROOT/tests/xcursor.py" make "$icons/Full" 32,64,128
+"$ROOT/install.sh" >/dev/null
+
+scaled="$icons/cursor-style-scaled-Pixel 3"
+images_are() { [[ $(python3 "$ROOT/tests/xcursor.py" describe "$1" | tr '\n' ' ') == "$2 " ]]; }
+
+cursor-style-set "Pixel 3" >/dev/null
+cursor-style-set --size 64 >/dev/null
+check "a 32 px theme gets exact 64 and 128 px images" \
+  images_are "$scaled-64/cursors/left_ptr" "64:64x64@16,8/40 64:64x64@16,8/41 128:128x128@32,16/40 128:128x128@32,16/41"
+check "cursor aliases still work" images_are "$scaled-64/cursors/arrow" \
+  "64:64x64@16,8/40 64:64x64@16,8/41 128:128x128@32,16/40 128:128x128@32,16/41"
+check "Hyprland is given the scaled copy" contains "$HOME/calls" "hyprctl setcursor cursor-style-scaled-Pixel 3-64 64"
+current_is() { [[ $(cursor-style-current) == "$1" ]]; }
+check "the current theme is still the original" current_is "Pixel 3"
+check "scaled copies stay out of the menu" lacks "$(menu_file)" "cursor-style-scaled"
+
+cursor-style-set --size 40 >/dev/null
+check "an in-between size is exact" \
+  images_are "$scaled-40/cursors/left_ptr" "40:40x40@10,5/40 40:40x40@10,5/41 80:80x80@20,10/40 80:80x80@20,10/41"
+check "the previous scaled copy is removed" test ! -e "$scaled-64"
+
+cursor-style-set --size 64 >/dev/null
+cursor-style-set Full >/dev/null
+no_scaled_copies() { ! compgen -G "$icons/cursor-style-scaled-*" >/dev/null; }
+check "a theme that ships the size is used directly" no_scaled_copies
+check "the original theme is untouched" images_are "$icons/Pixel 3/cursors/left_ptr" "32:32x32@8,4/40 32:32x32@8,4/41"
+
+printf 'not a cursor' >"$icons/Pixel 3/cursors/thumbnail.png"
+cursor-style-set "Pixel 3" >/dev/null 2>&1
+check "a stray file among the cursors does not stop scaling" test -f "$scaled-64/cursors/left_ptr"
+check "a stray file is left out of the scaled copy" test ! -e "$scaled-64/cursors/thumbnail.png"
+
+add_theme Broken
+printf 'Xcur\x10' >"$icons/Broken/cursors/left_ptr"
+broken_output=$(cursor-style-set Broken 2>&1)
+check "an unreadable theme is applied unscaled" contains "$HOME/calls" "hyprctl setcursor Broken 64"
+says_why() { [[ $broken_output == *"Could not scale Broken"* ]]; }
+check "a scaling failure is reported" says_why
+
+refuses() {
+  local output
+  if output=$(ulimit -v 2000000; timeout 20 cursor-style-scale "$1" 64 2>&1); then
+    return 1
+  fi
+  [[ $output == *"Could not scale $1: "*"too large"* ]]
+}
+python3 "$ROOT/tests/xcursor.py" make "$icons/Mislabelled" 64
+python3 "$ROOT/tests/xcursor.py" mislabel "$icons/Mislabelled/cursors/left_ptr" 1
+check "a picture that would grow too large is refused" refuses Mislabelled
+python3 "$ROOT/tests/xcursor.py" make "$icons/Repeated" 128
+python3 "$ROOT/tests/xcursor.py" repeat "$icons/Repeated/cursors/left_ptr" 20000
+check "a small file that unpacks to too much data is refused" refuses Repeated

@@ -17,6 +17,7 @@ from pathlib import Path
 
 ICON = "\U000f01c0"
 IMAGE_TYPE = 0xFFFD0002
+SCALED_PREFIX = "cursor-style-scaled-"
 # Hyprland pointer sensitivity. 0 is unmodified. Labels are what cursor-style-speed prints.
 SPEEDS = (
     ("n1", "-1"),
@@ -161,7 +162,7 @@ def discover():
             name = entry.name
             if name in found or name == "default" or name.startswith("."):
                 continue
-            if name.startswith("-") or ".." in name or any(ord(ch) < 32 for ch in name):
+            if name.startswith(("-", SCALED_PREFIX)) or ".." in name or any(ord(ch) < 32 for ch in name):
                 continue
             if entry.is_dir() and (entry / "cursors").is_dir():
                 found[name] = entry

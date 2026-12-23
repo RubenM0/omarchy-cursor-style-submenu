@@ -10,5 +10,5 @@ if [[ $# -ne 1 || $1 != reload ]]; then
 fi
 
 here=$(cd "$(dirname "$0")" && pwd)
-python3 "$here/cursor-style-menu" --reload
+"$here/cursor-style-menu" --reload
 exec omarchy menu refresh

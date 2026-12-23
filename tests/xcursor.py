@@ -34,6 +34,7 @@ def mislabel(path, size):
         data = bytearray(file.read())
         for index in range(struct.unpack_from("<I", data, 12)[0]):
             struct.pack_into("<I", data, 16 + 12 * index + 4, size)
+            struct.pack_into("<I", data, struct.unpack_from("<I", data, 16 + 12 * index + 8)[0] + 8, size)
         file.seek(0)
         file.write(data)
 

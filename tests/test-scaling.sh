@@ -1,3 +1,6 @@
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
 new_home
 icons="$HOME/.local/share/icons"
 python3 "$ROOT/tests/xcursor.py" make "$icons/Pixel 3" 32
@@ -54,3 +57,35 @@ check "a picture that would grow too large is refused" refuses Mislabelled
 python3 "$ROOT/tests/xcursor.py" make "$icons/Repeated" 128
 python3 "$ROOT/tests/xcursor.py" repeat "$icons/Repeated/cursors/left_ptr" 20000
 check "a small file that unpacks to too much data is refused" refuses Repeated
+
+cursor-style-scale "Pixel 3" 48 >/dev/null
+cursor-style-scale "Pixel 3" 48 --factors 3 >/dev/null
+has_size() { [[ $(cursor-style-menu --sizes "$1") == *"$2"* ]]; }
+check "a sharper monitor gets its larger pictures" has_size "cursor-style-scaled-Pixel 3-48" 144
+before=$(md5sum <"$scaled-48/cursors/left_ptr")
+rm -r "$icons/Pixel 3"
+python3 "$ROOT/tests/xcursor.py" make "$icons/Pixel 3" 48
+cursor-style-scale "Pixel 3" 48 --factors 3 >/dev/null
+refreshed() { [[ $(md5sum <"$scaled-48/cursors/left_ptr") != "$before" ]]; }
+check "replacing a theme refreshes its scaled copy" refreshed
+
+mkdir "$HOME/elsewhere"
+ln -s "$HOME/elsewhere" "$icons/cursor-style-scaled-Pixel 3-56"
+not_reused() { ! cursor-style-scale "Pixel 3" 56 2>/dev/null; }
+check "a link in place of the scaled copy is refused" not_reused
+
+add_theme Damaged
+printf 'BAD!' | dd of="$icons/Damaged/cursors/left_ptr" bs=1 seek=68 conv=notrunc status=none
+refuses_damaged() { [[ $(cursor-style-scale Damaged 96 2>&1) == *"is damaged"* ]]; }
+check "a damaged picture is refused" refuses_damaged
+
+add_theme Padded
+truncate -s 1G "$icons/Padded/cursors/left_ptr"
+reads_little() { (ulimit -v 200000; cursor-style-scale Padded 48 >/dev/null 2>&1); }
+check "a padded file is not read into memory" reads_little
+
+mkdir -p "$icons/.cursor-style-abandoned/cursors"
+cursor-style-set "Pixel 3" >/dev/null
+check "work left by an interrupted run is removed" test ! -e "$icons/.cursor-style-abandoned"
+
+finish

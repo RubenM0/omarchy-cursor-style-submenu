@@ -1,3 +1,6 @@
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
 new_home
 odd_name="It's a \"Test\" \$HOME"
 add_theme "Korkhon 2.0"
@@ -32,3 +35,5 @@ printf 'export MINE=kept\n' >"$HOME/.profile"
 "$ROOT/install.sh" >/dev/null
 check "an existing .profile is used when there is no .bash_profile" contains "$HOME/.profile" "cursor-style"
 check "a .bash_profile is not created over an existing .profile" test ! -e "$HOME/.bash_profile"
+
+finish

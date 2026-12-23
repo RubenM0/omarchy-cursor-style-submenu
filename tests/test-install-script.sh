@@ -1,8 +1,13 @@
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
 new_home
 add_theme "Korkhon 2.0"
 mkdir -p "$HOME/.local/bin" "$(dirname "$(menu_file)")"
-for name in set menu current size speed; do
-  touch "$HOME/.local/bin/omarchy-cursor-$name"
+printf '#!/bin/bash\n# Apply an Xcursor theme or size and keep it across login.\n' >"$HOME/.local/bin/omarchy-cursor-set"
+printf '#!/usr/bin/env python3\n"""Build the Style > Cursor menu from themes.\n"""\n' >"$HOME/.local/bin/omarchy-cursor-menu"
+for name in current size speed; do
+  ln -s omarchy-cursor-set "$HOME/.local/bin/omarchy-cursor-$name"
 done
 cat >"$(menu_file)" <<'JSON'
 {
@@ -40,3 +45,28 @@ LUA
 cursor-style-set --speed 0
 check "a speed block written by an older version is still found" lacks "$HOME/.config/hypr/input.lua" "pointer speed"
 check "the rest of input.lua is kept" contains "$HOME/.config/hypr/input.lua" "-- mine"
+
+new_home
+mkdir -p "$HOME/.local/bin"
+echo mine >"$HOME/.local/bin/omarchy-cursor-menu"
+echo mine >"$HOME/.local/bin/omarchy-cursor-size"
+echo KEEP >"$HOME/data"
+echo 'export FIRST=1' >"$HOME/.profile"
+ln -s "$HOME/data" "$HOME/.profile.cursor-style.bak"
+"$ROOT/install.sh" >/dev/null
+check "someone else's command with an old name is kept" test -f "$HOME/.local/bin/omarchy-cursor-menu" -a -f "$HOME/.local/bin/omarchy-cursor-size"
+check "a backup is not written through a link" contains "$HOME/data" KEEP
+rm "$HOME/.profile.cursor-style.bak"
+echo 'export FIRST=1' >"$HOME/.profile"
+"$ROOT/install.sh" >/dev/null
+echo 'export SECOND=1' >"$HOME/.profile"
+"$ROOT/install.sh" >/dev/null
+check "an existing backup is not overwritten" contains "$HOME/.profile.cursor-style.bak" FIRST
+backed_up_again() { grep -qs SECOND "$HOME"/.profile.cursor-style.bak.*; }
+check "the newer profile gets its own backup" backed_up_again
+printf 'export MINE=1\n\n# >>> cursor-style >>>\nif [ -r' >"$HOME/.profile"
+"$ROOT/install.sh" >/dev/null
+repaired() { bash -n "$HOME/.profile" && contains "$HOME/.profile" "<<< cursor-style <<<" && contains "$HOME/.profile" MINE; }
+check "a half-written profile block is repaired" repaired
+
+finish

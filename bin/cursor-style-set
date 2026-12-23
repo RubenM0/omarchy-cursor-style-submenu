@@ -15,22 +15,32 @@
 
 set -euo pipefail
 
-HYPR_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua"
 HYPR_INPUT="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/input.lua"
-# shortcut: Omarchy runs every lua file here; move it if that loader stops.
 CURSOR_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr/cursor.lua"
-LAUNCH_ENV="${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/env"
+LOCK="${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/lock"
 SCALED_PREFIX="cursor-style-scaled-"
+SOURCE_KEY="X-Cursor-Style-Source="
+STAGING_PREFIX=".cursor-style-"
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
 cursor_current() {
-  local theme
+  local theme quote index source
   theme=$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null || true)
-  theme=${theme#\'}
-  theme=${theme%\'}
+  if [[ $theme == [\'\"]*[\'\"] ]]; then
+    quote=${theme:0:1}
+    theme=${theme:1:-1}
+    theme=${theme//"\\$quote"/"$quote"}
+    theme=${theme//'\\'/'\'}
+  fi
   if [[ $theme == "$SCALED_PREFIX"* ]]; then
-    theme=${theme#"$SCALED_PREFIX"}
-    theme=${theme%-*}
+    index="$HOME/.local/share/icons/$theme/index.theme"
+    if [[ -d ${index%/*} ]]; then
+      source=$(sed -n "s/^$SOURCE_KEY//p" "$index" 2>/dev/null | head -1 || true)
+      theme=${source:-$theme}
+    else
+      theme=${theme#"$SCALED_PREFIX"}
+      theme=${theme%-*}
+    fi
   fi
   printf '%s\n' "$theme"
 }
@@ -47,7 +57,7 @@ cursor_size() {
 
 # Print a stable label. Menu checks compare against these exact strings.
 cursor_speed() {
-  hyprctl getoption input:sensitivity -j 2>/dev/null | python3 -c '
+  hyprctl getoption input:sensitivity -j 2>/dev/null | /usr/bin/python3 -I -c '
 import json, sys
 raw = sys.stdin.read().strip()
 value = 0.0
@@ -118,156 +128,17 @@ hypr_theme() {
   printf '%s\n' "$theme"
 }
 
-# gsettings is the record. This file is only how Hyprland sees it after envs.lua
-# resets the size to 24. HYPRCURSOR_SIZE is repeated so that 24 does not win.
-# HYPRCURSOR_THEME is not set: the menu lists XCursor themes.
-persist_cursor() {
-  local theme=$1 size=$2
-  python3 - "$HYPR_CONFIG" "$CURSOR_STATE" "$theme" "$size" << 'PY'
-import os, re, sys
-hypr_path, state_path, theme, size = sys.argv[1:]
-lua = theme.replace("\\", "\\\\").replace('"', '\\"')
-if os.path.exists(hypr_path):
-    text = open(hypr_path).read()
-    new = re.sub(
-        r'^hl\.env\("(?:XCURSOR_THEME|HYPRCURSOR_THEME|XCURSOR_SIZE|HYPRCURSOR_SIZE)", ".*"\)\n?',
-        "",
-        text,
-        flags=re.M,
-    )
-    if new != text:
-        open(hypr_path, "w").write(new)
-body = (
-    "-- shortcut: toggle loader, not a cursor slot; move if Omarchy stops running unknown files here\n"
-    "hl.config({ cursor = { enable_hyprcursor = false } })\n"
-    f'hl.env("XCURSOR_THEME", "{lua}")\n'
-    f'hl.env("XCURSOR_SIZE", "{size}")\n'
-    f'hl.env("HYPRCURSOR_SIZE", "{size}")\n'
-)
-os.makedirs(os.path.dirname(state_path), exist_ok=True)
-if not os.path.exists(state_path) or open(state_path).read() != body:
-    open(state_path, "w").write(body)
-PY
-}
-
-# GTK reads settings.ini. XWayland and Electron fall back to ~/.icons/default.
-# The gsettings name stays "default" for Omarchy's stock cursor; the X fallback
-# must inherit Adwaita, because the default theme has no cursors/ of its own.
-write_desktop_cursor() {
-  local theme=$1 size=$2 inherits=$3
-  local config="${XDG_CONFIG_HOME:-$HOME/.config}"
-  python3 - "$theme" "$size" "$inherits" \
-    "$config/gtk-3.0/settings.ini" \
-    "$config/gtk-4.0/settings.ini" \
-    "$HOME/.icons/default/index.theme" << 'PY'
-import os, sys
-theme, size, inherits, gtk3, gtk4, index = sys.argv[1:]
-
-def write_if_changed(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    if os.path.exists(path) and open(path, encoding="utf-8").read() == text:
-        return
-    open(path, "w", encoding="utf-8").write(text)
-
-def update_ini(path, section, updates):
-    original = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
-    newline = "\r\n" if "\r\n" in original else "\n"
-    lines = original.splitlines()
-    header = f"[{section}]"
-    start = next((i for i, line in enumerate(lines) if line.strip() == header), None)
-    if start is None:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines.append(header)
-        lines.extend(f"{key}={value}" for key, value in updates.items())
-    else:
-        end = len(lines)
-        for i in range(start + 1, len(lines)):
-            stripped = lines[i].strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                end = i
-                break
-        seen = set()
-        for i in range(start + 1, end):
-            stripped = lines[i].strip()
-            if not stripped or stripped[0] in "#;":
-                continue
-            key = stripped.split("=", 1)[0].strip()
-            if key in updates:
-                lines[i] = f"{key}={updates[key]}"
-                seen.add(key)
-        missing = [f"{key}={value}" for key, value in updates.items() if key not in seen]
-        if missing:
-            lines[end:end] = missing
-    text = newline.join(lines)
-    if text and not text.endswith(newline):
-        text += newline
-    write_if_changed(path, text)
-
-updates = {}
-if theme:
-    updates["gtk-cursor-theme-name"] = theme
-if size:
-    updates["gtk-cursor-theme-size"] = size
-if updates:
-    for path in (gtk3, gtk4):
-        update_ini(path, "Settings", updates)
-
-if inherits:
-    if not os.path.exists(index) or os.path.getsize(index) == 0:
-        write_if_changed(
-            index,
-            "[Icon Theme]\n"
-            "Name=Default\n"
-            "Comment=Default Cursor Theme\n"
-            f"Inherits={inherits}\n",
-        )
-    else:
-        update_ini(index, "Icon Theme", {"Inherits": inherits})
-PY
-}
-
 publish_cursor_env() {
-  local theme=$1 size=$2 lua
-  if [[ -z $theme || $theme == default ]]; then
-    echo "cursor-style-set: refusing to publish a cursor theme with no cursors/" >&2
-    return 1
-  fi
-  if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
-    echo "cursor-style-set: refusing to publish cursor size: ${size:-<empty>}" >&2
-    return 1
-  fi
-  lua=$(python3 -c '
-import sys
-theme, size = sys.argv[1:]
-def q(value):
-    return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-print(
-    "hl.config({ cursor = { enable_hyprcursor = false } }); "
-    f"hl.env(\"XCURSOR_THEME\", {q(theme)}); "
-    f"hl.env(\"XCURSOR_SIZE\", {q(size)}); "
-    f"hl.env(\"HYPRCURSOR_SIZE\", {q(size)})"
-)
-' "$theme" "$size")
+  local theme=$1 size=$2 lua=$3
   # hyprctl setenv does not reach dispatcher environment. hl.env does.
   hyprctl eval "$lua" >/dev/null
   # VAR=VAL would split on "=" inside a theme name. Publish these names only.
   XCURSOR_THEME=$theme XCURSOR_SIZE=$size HYPRCURSOR_SIZE=$size \
     dbus-update-activation-environment --systemd \
-      XCURSOR_THEME XCURSOR_SIZE HYPRCURSOR_SIZE
+      XCURSOR_THEME XCURSOR_SIZE HYPRCURSOR_SIZE ||
+    echo "cursor-style-set: apps started by systemd keep the old cursor until you log in again" >&2
   systemctl --user unset-environment HYPRCURSOR_THEME >/dev/null 2>&1 || true
   xsetroot -cursor_name left_ptr >/dev/null 2>&1 || true
-}
-
-save_launch_env() {
-  local theme=$1 size=$2
-  mkdir -p "$(dirname "$LAUNCH_ENV")"
-  cat >"$LAUNCH_ENV.tmp" <<ENV
-export XCURSOR_THEME='${theme//\'/\'\\\'\'}'
-export XCURSOR_SIZE='$size'
-export HYPRCURSOR_SIZE='$size'
-ENV
-  mv "$LAUNCH_ENV.tmp" "$LAUNCH_ENV"
 }
 
 monitor_factor() {
@@ -279,7 +150,7 @@ monitor_factor() {
 remove_unused_scaled_copies() {
   local keep=$1 copy
   for copy in "$HOME/.local/share/icons/$SCALED_PREFIX"*; do
-    if [[ -d $copy && $(basename "$copy") != "$keep" ]]; then
+    if [[ ! -L $copy && ${copy##*/} != "$keep" ]] && grep -qs "^$SOURCE_KEY" "$copy/index.theme"; then
       rm -rf "$copy"
     fi
   done
@@ -289,7 +160,7 @@ remove_unused_scaled_copies() {
 # Xcursor can load. sync_gsettings_theme writes inherits back during setcursor,
 # so the user-facing name has to be restored afterwards.
 apply_cursor() {
-  local theme=$1 inherits=$2 size=$3 scaled
+  local theme=$1 inherits=$2 size=$3 scaled lua
   if [[ -z $inherits || $inherits == default ]]; then
     inherits=Adwaita
   fi
@@ -297,6 +168,7 @@ apply_cursor() {
     echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
   fi
+  rm -rf "$HOME/.local/share/icons/$STAGING_PREFIX"*
   if scaled=$("$SCRIPT_DIR/cursor-style-scale" "$inherits" "$size" --factors "$(monitor_factor)") &&
     [[ $scaled != "$inherits" ]]; then
     theme=$scaled
@@ -305,67 +177,17 @@ apply_cursor() {
   hyprctl setcursor "$inherits" "$size"
   gsettings set org.gnome.desktop.interface cursor-theme "$theme"
   gsettings set org.gnome.desktop.interface cursor-size "$size"
-  persist_cursor "$inherits" "$size"
-  write_desktop_cursor "$theme" "$size" "$inherits"
-  publish_cursor_env "$inherits" "$size"
-  save_launch_env "$inherits" "$size"
+  lua=$("$SCRIPT_DIR/cursor-style-save" cursor "$theme" "$inherits" "$size")
+  publish_cursor_env "$inherits" "$size" "$lua"
   remove_unused_scaled_copies "$inherits"
-  python3 "$SCRIPT_DIR/cursor-style-menu" --reload
+  "$SCRIPT_DIR/cursor-style-menu" --reload
 }
 
-# Keep the override in a marked block so the commented input.lua template stays
-# untouched. 0 removes the block and returns to Omarchy's sensitivity.
-persist_speed() {
-  local speed=$1
-  python3 - "$HYPR_INPUT" "$speed" << 'PY'
-import os, sys
-path, speed = sys.argv[1:]
-begin = "-- BEGIN omarchy-cursor-set pointer speed"
-end = "-- END omarchy-cursor-set pointer speed"
-
-def strip_block(text):
-    lines = text.splitlines(keepends=True)
-    start = stop = None
-    for i, line in enumerate(lines):
-        if line.startswith(begin):
-            start = i
-        elif start is not None and line.startswith(end):
-            stop = i
-            break
-    if start is None or stop is None:
-        return text
-    drop_from = start - 1 if start > 0 and lines[start - 1].strip() == "" else start
-    del lines[drop_from:stop + 1]
-    return "".join(lines)
-
-text = open(path).read() if os.path.exists(path) else ""
-text = strip_block(text)
-if speed != "0":
-    if text and not text.endswith("\n"):
-        text += "\n"
-    if text and not text.endswith("\n\n"):
-        text += "\n"
-    text += (
-        f"{begin}\n"
-        "hl.config({\n"
-        "  input = {\n"
-        f"    sensitivity = {speed},\n"
-        "  },\n"
-        "})\n"
-        f"{end}\n"
-    )
-if os.path.exists(path) and open(path).read() == text:
-    print("unchanged")
-    raise SystemExit(0)
-os.makedirs(os.path.dirname(path), exist_ok=True)
-open(path, "w").write(text)
-print("changed")
-PY
-}
-
+# The speed is kept in a marked block so the commented input.lua template stays
+# untouched. 0 removes the block and returns to the speed set elsewhere.
 apply_speed() {
   local speed=$1 normalized status errors backup
-  if ! normalized=$(python3 -c '
+  if ! normalized=$(/usr/bin/python3 -I -c '
 import math, sys
 try:
     value = float(sys.argv[1])
@@ -398,7 +220,7 @@ else:
     : > "$backup"
   fi
   before=$(hyprctl configerrors 2>&1 || true)
-  status=$(persist_speed "$normalized")
+  status=$("$SCRIPT_DIR/cursor-style-save" speed "$normalized")
   if [[ $status == changed ]]; then
     if ! hyprctl reload >/dev/null 2>&1; then
       errors="reload failed"
@@ -421,7 +243,11 @@ else:
     fi
   fi
   rm -f "$backup"
-  hyprctl eval "hl.config({ input = { sensitivity = ${normalized} } })" >/dev/null
+  if [[ $normalized != 0 ]]; then
+    hyprctl eval "hl.config({ input = { sensitivity = ${normalized} } })" >/dev/null
+  elif [[ $status == unchanged ]]; then
+    hyprctl reload >/dev/null
+  fi
 }
 
 cmd=$(basename "$0")
@@ -438,6 +264,13 @@ fi
 if [[ $cmd == cursor-style-speed && $# -eq 0 ]]; then
   cursor_speed
   exit 0
+fi
+
+mkdir -p "$(dirname "$LOCK")"
+exec {lock}>"$LOCK"
+if ! flock --wait 30 "$lock"; then
+  echo "Another cursor change is still running." >&2
+  exit 1
 fi
 
 if [[ ${1-} == --default ]]; then
@@ -471,7 +304,7 @@ if [[ ${1-} == --speed ]]; then
 fi
 
 theme=${1-}
-if [[ -z $theme || $theme == -* || $theme == */* || $theme == *..* ]]; then
+if [[ -z $theme || $theme == -* || $theme == */* || $theme == *..* || $theme == *[[:cntrl:]]* ]]; then
   echo "Usage: cursor-style-set <theme-directory-name>" >&2
   echo "       cursor-style-set --size <pixels>" >&2
   echo "       cursor-style-set --speed <sensitivity>" >&2

@@ -17,6 +17,8 @@ no_old_commands() { ! compgen -G "$HOME/.local/bin/omarchy-cursor-*" >/dev/null;
 check "installer removes the old command names" no_old_commands
 check "installer keeps unrelated menu rows" contains "$(menu_file)" '"personal": {"label":"Personal"}'
 check "menu rows call the new commands" contains "$(menu_file)" "cursor-style-set 'Korkhon 2.0'"
+check "Cursor sits under Appearance" contains "$(menu_file)" '"appearance.cursor":'
+check "rows under the old Style parent are removed" lacks "$(menu_file)" '"style.cursor'
 check "menu rows drop the old commands" lacks "$(menu_file)" "omarchy-cursor-"
 
 cursor-style-set "Korkhon 2.0" >/dev/null

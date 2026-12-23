@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install the cursor switcher and reload Style > Cursor from installed themes.
+# Install the cursor switcher and reload Appearance > Cursor from installed themes.
 
 set -euo pipefail
 
@@ -20,4 +20,4 @@ done
 
 "$BIN_DIR/cursor-menu" reload
 
-echo "Installed. Open Style → Cursor. After adding or removing a theme, run cursor-menu reload."
+echo "Installed. Open Appearance → Cursor. After adding or removing a theme, run cursor-menu reload."

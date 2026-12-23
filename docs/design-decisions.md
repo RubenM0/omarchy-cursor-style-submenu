@@ -63,6 +63,11 @@ A scaled copy has an `X-Cursor-Style-Source` line in its `index.theme`, and clea
 
 - **Why:** a name alone isn't proof. Someone could have their own folder with a similar name.
 
+### Limit typed sizes to 8 to 128
+
+- **Why:** a scaled copy of an animated theme gets very large beyond that. The terminal command has no limit, for anyone who needs one.
+- **How it asks:** Omarchy's own input box opens before the lock is taken, so leaving it open doesn't block other cursor changes.
+
 ## Installing
 
 ### Accept a link or a file, like Omarchy's web app setup
@@ -125,6 +130,14 @@ Only `~/.local/share/icons` and `~/.icons` are offered.
 
 - **Why:** the file also holds your own rows and comments. If it can't be read, nothing is written.
 - **Instead of:** editing line by line, which broke menus with a different layout.
+
+### Group packs by name
+
+Three or more themes that start with the same word share a submenu. Up to 12 stay in one list, and larger packs are split again.
+
+- **Why:** a pack can hold dozens of cursors, and this works for any pack without changes to the code.
+- **Instead of:** a list of known packs, which only worked for Retrosmart.
+- **Downside:** unrelated themes that share a first word, such as "The Dot", "The One" and "The Best", are grouped too. Retrosmart cursors are one click further away than before.
 
 ## The project
 

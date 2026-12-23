@@ -10,9 +10,9 @@ Picking a theme changes the cursor in Hyprland straight away and saves the choic
 
 ## Resizing
 
-Cursor themes contain pictures at fixed sizes, and Hyprland shows the nearest one. If a theme doesn't have the size you pick, a scaled copy called `cursor-style-scaled-<theme>-<size>` is made next to your themes and used instead. It also gets larger pictures for high-resolution monitors. The original theme isn't changed, and only the copy in use is kept. If a theme can't be scaled, it is used as it is and the terminal says why.
+Pick a size from the list, or **Custom…** to type one from 8 to 128. Cursor themes contain pictures at fixed sizes, and Hyprland shows the nearest one. If a theme doesn't have the size you pick, a scaled copy called `cursor-style-scaled-<theme>-<size>` is made next to your themes and used instead. It also gets larger pictures for high-resolution monitors. The original theme isn't changed, and only the copy in use is kept. If a theme can't be scaled, it is used as it is and the terminal says why.
 
-**Files:** `bin/cursor-style-scale` makes the copy, `bin/cursor-style-set` asks for it, applies it and deletes the old one.
+**Files:** `bin/cursor-style-scale` makes the copy, `bin/cursor-style-set` reads the typed size, asks for the copy, applies it and deletes the old one.
 
 ## Pointer speed
 
@@ -34,9 +34,9 @@ Omarchy's picker lists the cursors in your own folders. The one you pick is move
 
 ## The menu
 
-The menu is built from the themes found in `~/.local/share/icons`, `~/.icons` and `/usr/share/icons`. The rows are merged into Omarchy's own menu file, and your other rows and comments are kept. Installing, removing and switching update it for you. After changing themes by hand, run `cursor-menu reload`.
+The menu is built from the themes found in `~/.local/share/icons`, `~/.icons` and `/usr/share/icons`. Three or more themes that start with the same word share a submenu, and a submenu with more than 12 themes is split again. The rows are merged into Omarchy's own menu file, and your other rows and comments are kept. Installing, removing and switching update it for you. After changing themes by hand, run `cursor-menu reload`.
 
-**Files:** `bin/cursor-style-menu` finds the themes and writes the rows, `bin/cursor-menu` runs it and refreshes the open menu.
+**Files:** `bin/cursor-style-menu` finds and groups the themes and writes the rows, `bin/cursor-menu` runs it and refreshes the open menu.
 
 ## Keeping the choice
 
@@ -70,10 +70,12 @@ An app that is already open can keep its old cursor until you restart it.
 | Switching and the login profile | `tests/test-switching.sh` |
 | Saving settings, speed, overlapping switches | `tests/test-safe-writes.sh` |
 | Resizing | `tests/test-scaling.sh` |
+| Typing a size | `tests/test-switching.sh` |
+| Grouping themes | `tests/test-grouping.sh` |
 | The menu file | `tests/test-menu-file.sh` |
 | `install.sh` and upgrades | `tests/test-install-script.sh` |
 | Installing cursors | `tests/test-install-choices.sh`, `tests/test-install-refusals.sh`, `tests/test-install-failures.sh`, `tests/test-install-store.sh` |
 | Unpacking archives | `tests/test-archive-tar.sh`, `tests/test-archive-zip.sh` |
 | Removing cursors | `tests/test-remove.sh` |
 
-`tests/common.sh` and `tests/install-common.sh` hold the stand-ins. `tests/xcursor.py` and `tests/archives.py` make the sample cursors and archives.
+`tests/common.sh` and `tests/install-common.sh` hold the stand-ins. `tests/xcursor.py` and `tests/archives.py` make the sample cursors and archives, and `tests/menu_paths.py` lists the menu as you would browse it.

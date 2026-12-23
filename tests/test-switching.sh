@@ -28,6 +28,8 @@ check "a launched app gets a theme with a space" launches_with "Korkhon 2.0|24"
 cursor-style-set "$odd_name" >/dev/null
 check "a launched app gets a theme with quotes and a dollar" launches_with "$odd_name|24"
 size_after_typing() {
+  local LC_ALL=en_US.utf8
+  export LC_ALL
   cursor-style-set --size 24 >/dev/null
   rm -f "$HOME/notifications"
   printf '%s' "$1" >"$HOME/typed"
@@ -37,12 +39,20 @@ size_after_typing() {
 for size in 8 36 128 " 36 "; do
   check "a typed size of '$size' is used" test "$(size_after_typing "$size")" = "${size// /}"
 done
-for size in 7 129 0 -36 "3 6" 036 36.5 36px big 99999999999999999999; do
-  check "a typed size of '$size' changes nothing" test "$(size_after_typing "$size")" = 24
-  check "a typed size of '$size' is explained" contains "$HOME/notifications" "8 to 128"
+for size in 7 129 0 -36 "3 6" 036 36.5 36px big 99999999999999999999 $'36\n999' ٢٠٠; do
+  name=${size//$'\n'/ and }
+  check "a typed size of '$name' changes nothing" test "$(size_after_typing "$size")" = 24
+  check "a typed size of '$name' is explained" contains "$HOME/notifications" "8 to 128"
 done
 check "leaving the size box changes nothing" test "$(size_after_typing "")" = 24
 check "leaving the size box says nothing" test ! -e "$HOME/notifications"
+refuses_other_digits() { ! LC_ALL=en_US.utf8 cursor-style-set --size ٢٠٠ 2>/dev/null && [[ $(cursor-style-size) == 24 ]]; }
+check "digits from another alphabet are refused in a terminal" refuses_other_digits
+cp "$WORK/stubs/omarchy-menu-input" "$WORK/size-box"
+stub omarchy-menu-input 'exit 127'
+cursor-style-set --size custom >/dev/null 2>&1 || true
+check "a size box that cannot open is explained" contains "$HOME/notifications" "could not be opened"
+cp "$WORK/size-box" "$WORK/stubs/omarchy-menu-input"
 contains_custom_row() { cursor-style-menu | grep -q '"appearance.cursor.size.custom".*--size custom'; }
 check "Custom is in the Size menu" contains_custom_row
 custom_is_checked() {

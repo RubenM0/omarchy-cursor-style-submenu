@@ -170,7 +170,7 @@ class Entry(NamedTuple):
 def shared_words(entries):
     first = entries[0].words
     count = 0
-    while all(len(entry.words) > count and entry.words[count].lower() == first[count].lower() for entry in entries):
+    while all(len(entry.words) > count and entry.words[count].casefold() == first[count].casefold() for entry in entries):
         count += 1
     return first[:count]
 
@@ -181,7 +181,7 @@ def grouped(entries, short_enough=0):
         return entries
     families = {}
     for entry in entries:
-        families.setdefault(entry.words[0].lower() if entry.words else "", []).append(entry)
+        families.setdefault(entry.words[0].casefold() if entry.words else "", []).append(entry)
     result = []
     for first_word, family in families.items():
         if not first_word or len(family) < SMALLEST_GROUP:
@@ -242,7 +242,7 @@ def static_rows():
 
 def entry_rows(parent, entries, taken):
     lines = []
-    for entry in sorted(entries, key=lambda entry: ([word.lower() for word in entry.words], entry.theme or "")):
+    for entry in sorted(entries, key=lambda entry: ([word.casefold() for word in entry.words], entry.theme or "")):
         label = pretty_words(entry.words)
         if entry.theme is None:
             key = f"{parent}.{unique(slug('-'.join(entry.words)), taken)}"

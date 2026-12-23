@@ -26,6 +26,9 @@ themes Nordzy-cursors Nordzy-cursors-white nordzy_cursors_left
 check "a theme named like its pack is called Standard" shows "Nordzy > Standard = Nordzy-cursors"
 check "upper and lower case belong together" shows "Nordzy > Left = nordzy_cursors_left"
 
+themes Straße-red STRASSE-blue Straße-green
+check "letters with two spellings belong together" shows "STRASSE > Blue = STRASSE-blue"
+
 twelve=(Pack-{red,blue}-{1..6})
 themes "${twelve[@]}"
 check "a pack of twelve is one list" shows "Pack > Red 1 = Pack-red-1"

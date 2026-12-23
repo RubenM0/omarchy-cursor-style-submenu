@@ -24,10 +24,10 @@ stub() {
 }
 
 mkdir -p "$WORK/stubs"
-stub omarchy 'exit 0'
+stub omarchy 'echo "omarchy $*" >>"$HOME/calls"'
 stub hyprctl 'echo "hyprctl $*" >>"$HOME/calls"'
 stub systemctl 'exit 0'
-stub systemd-run 'exit 0'
+stub systemd-run 'echo "systemd-run $*" >>"$HOME/calls"'
 stub xsetroot 'exit 0'
 stub dbus-update-activation-environment 'exit 0'
 stub gsettings '
@@ -51,6 +51,7 @@ contains() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
 
 source "$ROOT/tests/install-script.sh"
+source "$ROOT/tests/switching.sh"
 
 echo
 if ((failures)); then

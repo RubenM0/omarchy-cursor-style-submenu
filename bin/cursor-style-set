@@ -6,9 +6,9 @@
 # resets the cursor size to 24.
 # A requested size is kept. Hyprcursor is turned off: the menu lists XCursor
 # themes, and with Hyprcursor off Hyprland reads XCURSOR_SIZE and scales it.
-# Desktop apps are systemd scopes and copy the shell's environment, so the
-# shell is restarted after a change. Already-open apps keep the cursor they
-# loaded until they are restarted. Pointer speed is Hyprland's
+# Omarchy launches apps through a login shell, so the profile block added by
+# install.sh gives them the saved cursor. Already-open apps keep the cursor
+# they loaded until they are restarted. Pointer speed is Hyprland's
 # input.sensitivity, from -1 to 1. cursor-style-current prints the active
 # theme name. cursor-style-size prints the active logical size.
 # cursor-style-speed prints the active sensitivity.
@@ -19,6 +19,7 @@ HYPR_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua"
 HYPR_INPUT="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/input.lua"
 # shortcut: Omarchy runs every lua file here; move it if that loader stops.
 CURSOR_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr/cursor.lua"
+LAUNCH_ENV="${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/env"
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
 cursor_current() {
@@ -253,17 +254,15 @@ print(
   xsetroot -cursor_name left_ptr >/dev/null 2>&1 || true
 }
 
-# The launcher was started at login and still has the old cursor environment.
-# Scopes copy that environment. Restart from systemd so killing the bar does
-# not cancel the restart. The new shell is spawned by Hyprland and inherits
-# the hl.env values just published.
-restart_launcher() {
-  if ! command -v omarchy >/dev/null 2>&1; then
-    return 0
-  fi
-  systemd-run --user --collect --quiet --no-block \
-    --unit="cursor-style-shell-restart-$$" \
-    omarchy restart shell >/dev/null 2>&1 || true
+save_launch_env() {
+  local theme=$1 size=$2
+  mkdir -p "$(dirname "$LAUNCH_ENV")"
+  cat >"$LAUNCH_ENV.tmp" <<ENV
+export XCURSOR_THEME='${theme//\'/\'\\\'\'}'
+export XCURSOR_SIZE='$size'
+export HYPRCURSOR_SIZE='$size'
+ENV
+  mv "$LAUNCH_ENV.tmp" "$LAUNCH_ENV"
 }
 
 # theme is the menu name (gsettings). inherits is the directory Hyprland and
@@ -284,8 +283,8 @@ apply_cursor() {
   persist_cursor "$inherits" "$size"
   write_desktop_cursor "$theme" "$size" "$inherits"
   publish_cursor_env "$inherits" "$size"
+  save_launch_env "$inherits" "$size"
   python3 "$SCRIPT_DIR/cursor-style-menu" --reload
-  restart_launcher
 }
 
 # Keep the override in a marked block so the commented input.lua template stays

@@ -58,7 +58,7 @@ python3 "$ROOT/tests/xcursor.py" make "$icons/Repeated" 128
 python3 "$ROOT/tests/xcursor.py" repeat "$icons/Repeated/cursors/left_ptr" 20000
 check "a small file that unpacks to too much data is refused" refuses Repeated
 python3 "$ROOT/tests/xcursor.py" make "$icons/Countless" 1
-python3 "$ROOT/tests/xcursor.py" repeat "$icons/Countless/cursors/left_ptr" 6000000
+python3 "$ROOT/tests/xcursor.py" repeat "$icons/Countless/cursors/left_ptr" 12000000
 check "a file listing millions of tiny pictures is refused" refuses Countless
 
 cursor-style-scale "Pixel 3" 48 >/dev/null

@@ -32,12 +32,12 @@ Switching also writes the GTK cursor settings and `~/.icons/default`, so XWaylan
 
 ```bash
 cursor-menu reload
-omarchy-cursor-set tetoW
-omarchy-cursor-set --default
-omarchy-cursor-set --size 32
-omarchy-cursor-set --speed 0.25
-omarchy-cursor-set --speed 0
-omarchy-cursor-current
-omarchy-cursor-size
-omarchy-cursor-speed
+cursor-style-set tetoW
+cursor-style-set --default
+cursor-style-set --size 32
+cursor-style-set --speed 0.25
+cursor-style-set --speed 0
+cursor-style-current
+cursor-style-size
+cursor-style-speed
 ```

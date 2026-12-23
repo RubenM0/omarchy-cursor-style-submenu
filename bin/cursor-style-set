@@ -9,9 +9,9 @@
 # Desktop apps are systemd scopes and copy the shell's environment, so the
 # shell is restarted after a change. Already-open apps keep the cursor they
 # loaded until they are restarted. Pointer speed is Hyprland's
-# input.sensitivity, from -1 to 1. omarchy-cursor-current prints the active
-# theme name. omarchy-cursor-size prints the active logical size.
-# omarchy-cursor-speed prints the active sensitivity.
+# input.sensitivity, from -1 to 1. cursor-style-current prints the active
+# theme name. cursor-style-size prints the active logical size.
+# cursor-style-speed prints the active sensitivity.
 
 set -euo pipefail
 
@@ -224,11 +224,11 @@ PY
 publish_cursor_env() {
   local theme=$1 size=$2 lua
   if [[ -z $theme || $theme == default ]]; then
-    echo "omarchy-cursor-set: refusing to publish a cursor theme with no cursors/" >&2
+    echo "cursor-style-set: refusing to publish a cursor theme with no cursors/" >&2
     return 1
   fi
   if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
-    echo "omarchy-cursor-set: refusing to publish cursor size: ${size:-<empty>}" >&2
+    echo "cursor-style-set: refusing to publish cursor size: ${size:-<empty>}" >&2
     return 1
   fi
   lua=$(python3 -c '
@@ -262,7 +262,7 @@ restart_launcher() {
     return 0
   fi
   systemd-run --user --collect --quiet --no-block \
-    --unit="omarchy-cursor-shell-restart-$$" \
+    --unit="cursor-style-shell-restart-$$" \
     omarchy restart shell >/dev/null 2>&1 || true
 }
 
@@ -275,7 +275,7 @@ apply_cursor() {
     inherits=Adwaita
   fi
   if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
-    echo "omarchy-cursor-set: refusing to apply cursor size: ${size:-<empty>}" >&2
+    echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
   fi
   hyprctl setcursor "$inherits" "$size"
@@ -284,7 +284,7 @@ apply_cursor() {
   persist_cursor "$inherits" "$size"
   write_desktop_cursor "$theme" "$size" "$inherits"
   publish_cursor_env "$inherits" "$size"
-  python3 "$SCRIPT_DIR/omarchy-cursor-menu" --reload
+  python3 "$SCRIPT_DIR/cursor-style-menu" --reload
   restart_launcher
 }
 
@@ -360,7 +360,7 @@ elif abs(value - round(value)) < 1e-9:
 else:
     print(f"{value:.4f}".rstrip("0").rstrip("."))
 ' "$speed"); then
-    echo "Usage: omarchy-cursor-set --speed <sensitivity>" >&2
+    echo "Usage: cursor-style-set --speed <sensitivity>" >&2
     echo "Sensitivity is from -1 to 1. 0 is Omarchy's default." >&2
     exit 2
   fi
@@ -400,17 +400,17 @@ else:
 }
 
 cmd=$(basename "$0")
-if [[ ${1-} == --current || $cmd == omarchy-cursor-current ]]; then
+if [[ ${1-} == --current || $cmd == cursor-style-current ]]; then
   cursor_current
   exit 0
 fi
 
-if [[ $cmd == omarchy-cursor-size && $# -eq 0 ]]; then
+if [[ $cmd == cursor-style-size && $# -eq 0 ]]; then
   cursor_size
   exit 0
 fi
 
-if [[ $cmd == omarchy-cursor-speed && $# -eq 0 ]]; then
+if [[ $cmd == cursor-style-speed && $# -eq 0 ]]; then
   cursor_speed
   exit 0
 fi
@@ -423,7 +423,7 @@ fi
 if [[ ${1-} == --size ]]; then
   size=${2-}
   if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
-    echo "Usage: omarchy-cursor-set --size <pixels>" >&2
+    echo "Usage: cursor-style-set --size <pixels>" >&2
     exit 2
   fi
   theme=$(cursor_current)
@@ -437,7 +437,7 @@ fi
 
 if [[ ${1-} == --speed ]]; then
   if [[ $# -lt 2 ]]; then
-    echo "Usage: omarchy-cursor-set --speed <sensitivity>" >&2
+    echo "Usage: cursor-style-set --speed <sensitivity>" >&2
     echo "Sensitivity is from -1 to 1. 0 is Omarchy's default." >&2
     exit 2
   fi
@@ -447,11 +447,11 @@ fi
 
 theme=${1-}
 if [[ -z $theme || $theme == -* || $theme == */* || $theme == *..* ]]; then
-  echo "Usage: omarchy-cursor-set <theme-directory-name>" >&2
-  echo "       omarchy-cursor-set --size <pixels>" >&2
-  echo "       omarchy-cursor-set --speed <sensitivity>" >&2
-  echo "       omarchy-cursor-set --default" >&2
-  echo "       omarchy-cursor-current" >&2
+  echo "Usage: cursor-style-set <theme-directory-name>" >&2
+  echo "       cursor-style-set --size <pixels>" >&2
+  echo "       cursor-style-set --speed <sensitivity>" >&2
+  echo "       cursor-style-set --default" >&2
+  echo "       cursor-style-current" >&2
   exit 2
 fi
 

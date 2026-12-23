@@ -17,7 +17,7 @@ from pathlib import Path
 
 ICON = "\U000f01c0"
 IMAGE_TYPE = 0xFFFD0002
-# Hyprland pointer sensitivity. 0 is unmodified. Labels are what omarchy-cursor-speed prints.
+# Hyprland pointer sensitivity. 0 is unmodified. Labels are what cursor-style-speed prints.
 SPEEDS = (
     ("n1", "-1"),
     ("n075", "-0.75"),
@@ -222,8 +222,8 @@ def theme_row(key, label, theme):
     return row(key, {
         "icon": ICON,
         "label": label,
-        "checked": f'[[ "$(omarchy-cursor-current)" == {shell_single(theme)} ]]',
-        "action": f"omarchy-cursor-set {shell_single(theme)}",
+        "checked": f'[[ "$(cursor-style-current)" == {shell_single(theme)} ]]',
+        "action": f"cursor-style-set {shell_single(theme)}",
         "description": theme,
     })
 
@@ -273,8 +273,8 @@ def static_rows():
         row("style.cursor.default", {
             "icon": ICON,
             "label": "Omarchy default",
-            "checked": '[[ "$(omarchy-cursor-current)" == default && "$(omarchy-cursor-size)" == 24 ]]',
-            "action": "omarchy-cursor-set --default",
+            "checked": '[[ "$(cursor-style-current)" == default && "$(cursor-style-size)" == 24 ]]',
+            "action": "cursor-style-set --default",
         }),
         submenu("style.cursor.size", "Size", "Cursor Size"),
     ]
@@ -282,16 +282,16 @@ def static_rows():
         lines.append(row(f"style.cursor.size.{size}", {
             "icon": ICON,
             "label": str(size),
-            "checked": f'[[ "$(omarchy-cursor-size)" == {size} ]]',
-            "action": f"omarchy-cursor-set --size {size}",
+            "checked": f'[[ "$(cursor-style-size)" == {size} ]]',
+            "action": f"cursor-style-set --size {size}",
         }))
     lines.append(submenu("style.cursor.speed", "Speed", "Pointer Speed"))
     for item_id, label in SPEEDS:
         fields = {
             "icon": ICON,
             "label": label,
-            "checked": f'[[ "$(omarchy-cursor-speed)" == "{label}" ]]',
-            "action": f"omarchy-cursor-set --speed {label}",
+            "checked": f'[[ "$(cursor-style-speed)" == "{label}" ]]',
+            "action": f"cursor-style-set --speed {label}",
         }
         if label == "0":
             fields["description"] = "Omarchy default"

@@ -70,8 +70,8 @@ def read_image(file, name, size, position, budget):
     _header, kind, chunk_size, _version, width, height, hot_x, hot_y, delay = struct.unpack("<9I", file.read(36))
     if kind != IMAGE_TYPE or chunk_size != size:
         raise ValueError(f"{name} is damaged")
-    if not (size and width and height):
-        raise ValueError(f"{name} has an invalid image size")
+    if not (size and width and height) or hot_x > width or hot_y > height:
+        raise ValueError(f"{name} has an invalid picture")
     budget.spend_picture(width, height)
     pixels = file.read(width * height * 4)
     if len(pixels) != width * height * 4:
@@ -126,14 +126,14 @@ def write_all(texts):
     """Write several files, putting the earlier ones back if one fails."""
     before = {}
     try:
-        for path, text in texts.items():
-            original = read_text(path) if path.exists() else None
+        for link, text in texts.items():
+            path = Path(os.path.realpath(link))
+            before.setdefault(path, read_text(path) if path.exists() else None)
             write_text(path, text)
-            before[path] = original
-    except OSError:
+    except BaseException:
         for path, original in before.items():
             if original is None:
-                path.unlink()
+                path.unlink(missing_ok=True)
             else:
                 write_text(path, original)
         raise

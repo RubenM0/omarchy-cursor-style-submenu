@@ -22,8 +22,8 @@ SCALED_PREFIX="cursor-style-scaled-"
 SOURCE_KEY="X-Cursor-Style-Source="
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
-cursor_current() {
-  local theme quote index source
+saved_theme() {
+  local theme quote
   theme=$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null || true)
   if [[ $theme == [\'\"]*[\'\"] ]]; then
     quote=${theme:0:1}
@@ -31,6 +31,12 @@ cursor_current() {
     theme=${theme//"\\$quote"/"$quote"}
     theme=${theme//'\\'/'\'}
   fi
+  printf '%s\n' "$theme"
+}
+
+cursor_current() {
+  local theme index source
+  theme=$(saved_theme)
   if [[ $theme == "$SCALED_PREFIX"* ]]; then
     index="$HOME/.local/share/icons/$theme/index.theme"
     if [[ -d ${index%/*} ]]; then
@@ -159,7 +165,7 @@ remove_unused_scaled_copies() {
 # Xcursor can load. sync_gsettings_theme writes inherits back during setcursor,
 # so the user-facing name has to be restored afterwards.
 apply_cursor() {
-  local theme=$1 inherits=$2 size=$3 scaled lua
+  local theme=$1 inherits=$2 size=$3 scaled lua old_theme old_size
   if [[ -z $inherits || $inherits == default ]]; then
     inherits=Adwaita
   fi
@@ -173,10 +179,18 @@ apply_cursor() {
     theme=$scaled
     inherits=$scaled
   fi
+  old_theme=$(saved_theme)
+  old_size=$(cursor_size)
   if ! lua=$("$SCRIPT_DIR/cursor-style-save" cursor "$theme" "$inherits" "$size"); then
     return 1
   fi
-  hyprctl setcursor "$inherits" "$size"
+  if ! hyprctl setcursor "$inherits" "$size"; then
+    if [[ -n $old_theme ]]; then
+      "$SCRIPT_DIR/cursor-style-save" cursor "$old_theme" "$(hypr_theme "$old_theme")" "$old_size" >/dev/null
+    fi
+    echo "Hyprland did not accept the cursor, so the previous one was kept." >&2
+    return 1
+  fi
   gsettings set org.gnome.desktop.interface cursor-theme "$theme"
   gsettings set org.gnome.desktop.interface cursor-size "$size"
   publish_cursor_env "$inherits" "$size" "$lua"

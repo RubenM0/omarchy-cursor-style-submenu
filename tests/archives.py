@@ -25,6 +25,13 @@ def cursor_bytes():
 CURSOR = cursor_bytes()
 
 
+def with_hotspot(data, hot_x):
+    data = bytearray(data)
+    for index in range(struct.unpack_from("<I", data, 12)[0]):
+        struct.pack_into("<I", data, struct.unpack_from("<I", data, 24 + 12 * index)[0] + 24, hot_x)
+    return bytes(data)
+
+
 def theme(name):
     return [
         (f"{name}/index.theme", b"[Icon Theme]\nName=Test\n", None),
@@ -44,6 +51,8 @@ KINDS = {
     "climbing-link": theme("Linked") + [("Linked/cursors/secret", b"", "../../outside.txt"), ("outside.txt", b"private", None)],
     "through-link": [("Evil/cursors", b"", "/tmp"), ("Evil/cursors/left_ptr", CURSOR, None)],
     "header-only": [("Seed/cursors/left_ptr", b"Xcur", None)],
+    "bad-hotspot": [("Seed/cursors/left_ptr", with_hotspot(CURSOR, 100), None)],
+    "bad-name": [("Seed/cursors/left_ptr\t", CURSOR, None)],
     "partly-damaged": [("Partly/cursors/left_ptr", CURSOR, None), ("Partly/cursors/watch", CURSOR[:-9], None)],
     "cut-short": [("Cut/cursors/left_ptr", CURSOR, None), ("Cut/cursors/watch", CURSOR, None)],
     "reserved": theme("hicolor"),

@@ -52,6 +52,23 @@ check "a failed save undoes the files already written" lacks "$state/omarchy/tog
 check "a failed save leaves the login theme alone" lacks "$state/cursor-style/env" Other
 rmdir "$HOME/.config/gtk-4.0/settings.ini"
 
+gtk3="$HOME/.config/gtk-3.0/settings.ini"
+ln -s "$gtk3" "$HOME/.config/gtk-4.0/settings.ini"
+chmod u-w "$state/cursor-style"
+fails_to_save
+check "a failed save restores GTK settings shared through a link" lacks "$gtk3" Other
+ln -sf "$HOME/missing" "$HOME/.config/gtk-4.0/settings.ini"
+fails_to_save
+check "a failed save keeps a link to a missing file" test -L "$HOME/.config/gtk-4.0/settings.ini" -a ! -e "$HOME/missing"
+chmod u+w "$state/cursor-style"
+rm "$HOME/.config/gtk-4.0/settings.ini"
+
+cursor-style-set Base >/dev/null
+stub hyprctl '[[ $1 != setcursor ]]'
+check "a switch Hyprland rejects is reported" fails_to_save
+check "a switch Hyprland rejects is not saved for login" contains "$state/cursor-style/env" "'Base'"
+stub hyprctl 'echo "hyprctl $*" >>"$HOME/calls"'
+
 printf '[Settings]\nname=a\u2028gtk-cursor-theme-name=b\n' >"$HOME/.config/gtk-3.0/settings.ini"
 cursor-style-set Base >/dev/null
 check "an unusual line separator in settings.ini is kept" contains "$HOME/.config/gtk-3.0/settings.ini" $'a\u2028gtk-cursor-theme-name=b'
@@ -70,6 +87,11 @@ printf '%s\n' '-- BEGIN omarchy-cursor-set pointer speed' 'mine = 1' >"$HOME/dot
 cursor-style-set --speed 0.5
 cursor-style-set --speed 0
 check "settings after a half-removed speed block are kept" contains "$HOME/dotfiles/input.lua" "mine = 1"
+
+echo '-- END omarchy-cursor-set pointer speed' >"$HOME/dotfiles/input.lua"
+cursor-style-set --speed 0.5
+cursor-style-set --speed 0
+check "a stray end marker does not keep the speed" lacks "$HOME/dotfiles/input.lua" "sensitivity"
 
 python3 -c 'print("--" + "x" * 20000)' >"$HOME/dotfiles/input.lua"
 cp "$HOME/dotfiles/input.lua" "$HOME/original"

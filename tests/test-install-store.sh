@@ -53,7 +53,7 @@ echo "x.zip (2)" >"$HOME/answers"
 try_install https://www.gnome-look.org/p/1234
 check "downloads with the same name can be told apart" options_are "x.zip,x.zip (2)"
 check "the second download with the same name can be chosen" succeeded
-for field in '"downloadname01":"a.zip"' '"downloadname1":"a.zip","downloadlink1":"https://[bad"'; do
+for field in '"downloadname01":"a.zip"' '"downloadname1٢":"a.zip","downloadlink1٢":"https://host/a"' '"downloadname1":"a.zip","downloadlink1":"https://[bad"'; do
   echo "{\"data\":[{\"name\":\"T\",\"typename\":\"Cursors\",$field}]}" >"$HOME/web/1234"
   try_install https://www.gnome-look.org/p/1234
   explains_itself() { ((status == 1)) && [[ $output != *Traceback* ]]; }

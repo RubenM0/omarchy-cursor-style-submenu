@@ -97,9 +97,14 @@ def save_cursor(theme, loaded, size):
 
 def without_speed_block(text):
     lines = text.splitlines(keepends=True)
-    stop = next((i for i, line in enumerate(lines) if line.startswith(SPEED_END)), 0)
-    start = next((i for i in range(stop - 1, -1, -1) if lines[i].startswith(SPEED_BEGIN)), None)
-    if start is None:
+    start = stop = None
+    for i, line in enumerate(lines):
+        if line.startswith(SPEED_BEGIN):
+            start = i
+        elif line.startswith(SPEED_END) and start is not None:
+            stop = i
+            break
+    if stop is None:
         return text
     if start > 0 and not lines[start - 1].strip():
         start -= 1

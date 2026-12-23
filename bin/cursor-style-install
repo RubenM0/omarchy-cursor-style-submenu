@@ -86,6 +86,19 @@ class Budget:
                 target.write(chunk)
 
 
+class StrictTarInfo(tarfile.TarInfo):
+    """Refuse a missing or damaged entry, which tarfile treats as the end of the archive."""
+
+    @classmethod
+    def fromtarfile(cls, archive):
+        try:
+            return super().fromtarfile(archive)
+        except tarfile.EOFHeaderError:
+            raise
+        except tarfile.HeaderError as error:
+            raise tarfile.ReadError("the archive is damaged or cut short") from error
+
+
 class LimitedReader:
     """Count everything that is unpacked, including entries that are skipped."""
 
@@ -155,7 +168,7 @@ def store_page_id(url):
 
 def store_downloads(item):
     downloads = []
-    numbers = sorted(int(key[12:]) for key in item if re.fullmatch(r"downloadname[1-9]\d{0,3}", key))
+    numbers = sorted(int(key[12:]) for key in item if re.fullmatch(r"downloadname[1-9][0-9]{0,3}", key))
     for number in numbers:
         name = printable(str(item[f"downloadname{number}"]))
         url = str(item.get(f"downloadlink{number}") or "")
@@ -302,10 +315,8 @@ def unpack(path, destination):
                 opener = next((opener for magic, opener in COMPRESSIONS if start.startswith(magic)), None)
                 with opener(file) if opener else file as unpacked:
                     reader = LimitedReader(unpacked)
-                    with tarfile.open(fileobj=reader, mode="r|") as archive:
+                    with tarfile.open(fileobj=reader, mode="r|", tarinfo=StrictTarInfo) as archive:
                         unpack_members(tar_members(archive), destination)
-                        if archive.fileobj.tell() == archive.offset:
-                            raise tarfile.ReadError("the end of the archive is missing")
                     while reader.read(CHUNK):
                         pass
     except (
@@ -315,9 +326,11 @@ def unpack(path, destination):
         raise InstallError("That file is not a tar or zip archive that can be read.") from error
 
 
-def is_cursor(path):
+def is_usable_cursor(entry, root):
+    if not entry.name.isprintable() or not entry.resolve().is_relative_to(root):
+        return False
     try:
-        return path.is_file() and bool(read_cursor(path, PictureBudget()))
+        return entry.is_file() and bool(read_cursor(entry, PictureBudget()))
     except (ValueError, struct.error):
         return False
 
@@ -331,7 +344,7 @@ def find_themes(root, archive_name):
         cursors = Path(folder) / "cursors"
         if not cursors.resolve().is_relative_to(root):
             continue
-        if not any(is_cursor(entry) for entry in cursors.iterdir() if entry.resolve().is_relative_to(root)):
+        if not any(is_usable_cursor(entry, root) for entry in cursors.iterdir()):
             continue
         name = ARCHIVE_NAME.sub("", archive_name) if Path(folder) == root else Path(folder).name
         check_name(name)
@@ -350,17 +363,14 @@ def check_name(name):
 
 def copy_cursors(source, target, root, budget):
     target.mkdir()
-    entries = {entry.name: entry for entry in source.iterdir()}
+    entries = {entry.name: entry for entry in source.iterdir() if is_usable_cursor(entry, root)}
     for name, entry in entries.items():
         budget.spend_file()
-        real = entry.resolve()
-        if not name.isprintable() or not real.is_relative_to(root) or not is_cursor(real):
-            continue
         link = os.readlink(entry) if entry.is_symlink() else ""
         if link in entries and link != name:
             (target / name).symlink_to(link)
         else:
-            with real.open("rb") as file:
+            with entry.open("rb") as file:
                 budget.copy(file, target / name)
 
 
@@ -446,7 +456,9 @@ def main():
         sys.exit(printable(f"The cursor could not be installed. {error}"))
     finally:
         if installed:
-            subprocess.run([SCRIPTS / "cursor-menu", "reload"], check=False)
+            refreshed = subprocess.run([SCRIPTS / "cursor-menu", "reload"], check=False).returncode == 0
+            if not refreshed and sys.exception() is None:
+                sys.exit("The themes are installed, but the menu could not be refreshed.")
 
 
 if __name__ == "__main__":

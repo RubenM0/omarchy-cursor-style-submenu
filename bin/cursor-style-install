@@ -1,0 +1,471 @@
+#!/usr/bin/python3 -IB
+"""Install cursor themes from a store page, a direct link or a local archive."""
+
+import argparse
+import bz2
+import gzip
+import hashlib
+import json
+import lzma
+import os
+import re
+import resource
+import shlex
+import shutil
+import signal
+import stat
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+import zlib
+from compression import zstd
+from contextlib import contextmanager
+from pathlib import Path
+from typing import NamedTuple
+from urllib.parse import unquote, urlsplit
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.append(str(SCRIPTS))
+from cursor_style_common import (
+    ICONS, ROOTS, SCALED_PREFIX, PictureBudget, cursor_lock, display_path, exchange, printable, read_cursor, staging_folder,
+    usable_name,
+)
+
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+RESERVED_NAMES = {"default", "hicolor"}
+STORES = ("gnome-look.org", "pling.com", "opendesktop.org", "store.kde.org")
+STORE_API = "https://api.opendesktop.org/ocs/v1/content/data/{}?format=json"
+ARCHIVE_NAME = re.compile(r"\.(tar(\.\w+)?|tgz|tbz2?|txz|tzst|zip)$", re.I)
+OTHER_SYSTEM = re.compile(r"(windows|[-_]macos)[^/]*\.zip$", re.I)
+MAX_DOWNLOAD = 100 * 1024 * 1024
+MAX_LISTING = 5 * 1024 * 1024
+MAX_UNPACKED = 1024 * 1024 * 1024
+MAX_FILES = 20_000
+MAX_MEMORY = 1024 * 1024 * 1024
+MAX_LINK = 4096
+CHUNK = 1024 * 1024
+COMPRESSIONS = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\0", lzma.open), (b"\x28\xb5\x2f\xfd", zstd.open))
+
+
+class InstallError(Exception):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Download(NamedTuple):
+    name: str
+    url: str
+    md5: str
+
+
+class Budget:
+    def __init__(self):
+        self.files = MAX_FILES
+        self.bytes = MAX_UNPACKED
+
+    def spend_file(self):
+        self.files -= 1
+        if self.files < 0:
+            raise InstallError("The archive has too many files.")
+
+    def spend_bytes(self, count):
+        self.bytes -= count
+        if self.bytes < 0:
+            raise InstallError("The archive is too large once unpacked.")
+
+    def copy(self, source, path):
+        with path.open("xb") as target:
+            while chunk := source.read(CHUNK):
+                self.spend_bytes(len(chunk))
+                target.write(chunk)
+
+
+class StrictTarInfo(tarfile.TarInfo):
+    """Refuse a missing or damaged entry, which tarfile treats as the end of the archive."""
+
+    @classmethod
+    def fromtarfile(cls, archive):
+        try:
+            return super().fromtarfile(archive)
+        except tarfile.EOFHeaderError:
+            raise
+        except tarfile.HeaderError as error:
+            raise tarfile.ReadError("the archive is damaged or cut short") from error
+
+
+class LimitedReader:
+    """Count everything that is unpacked, including entries that are skipped."""
+
+    def __init__(self, file):
+        self.file = file
+        self.budget = Budget()
+
+    def read(self, count):
+        data = self.file.read(count)
+        self.budget.spend_bytes(len(data))
+        return data
+
+
+@contextmanager
+def limited_memory():
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    limit = MAX_MEMORY if hard == resource.RLIM_INFINITY else min(MAX_MEMORY, hard)
+    resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+    try:
+        yield
+    except MemoryError as error:
+        raise InstallError("The archive is too large once unpacked.") from error
+    finally:
+        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
+
+
+def gum(*arguments, options=None):
+    result = subprocess.run(
+        ["gum", *arguments],
+        input=None if options is None else "\n".join(options) + "\n",
+        stdout=subprocess.PIPE, text=True, check=False,
+    )
+    answer = result.stdout.strip("\n")
+    if result.returncode != 0 or not answer:
+        raise Cancelled
+    return answer
+
+
+def confirm(question):
+    return subprocess.run(["gum", "confirm", "--default=false", "--", question], check=False).returncode == 0
+
+
+def fetch(url, path, limit):
+    result = subprocess.run(
+        [
+            "curl", "--disable", "--fail", "--location", "--silent", "--show-error", "--globoff",
+            "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "10",
+            "--connect-timeout", "15", "--max-time", "300", "--max-filesize", str(limit),
+            "--output", str(path), "--url", url,
+        ],
+        stderr=subprocess.PIPE, text=True, errors="replace", check=False,
+    )
+    if result.returncode == 63 or (path.exists() and path.stat().st_size > limit):
+        raise InstallError(f"The download is larger than {limit // 1024 // 1024} MB.")
+    if result.returncode != 0 or not path.exists():
+        raise InstallError(f"The download failed. {printable(result.stderr.strip())}")
+
+
+def store_page_id(url):
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if not any(host == store or host.endswith("." + store) for store in STORES):
+        return None
+    match = re.match(r"(?:/s/[^/]+)?/(?:p|content/show)/(\d+)(?:/|$)", parts.path)
+    return match and match[1]
+
+
+def store_downloads(item):
+    downloads = []
+    numbers = sorted(int(key[12:]) for key in item if re.fullmatch(r"downloadname[1-9][0-9]{0,3}", key))
+    for number in numbers:
+        name = printable(str(item[f"downloadname{number}"]))
+        url = str(item.get(f"downloadlink{number}") or "")
+        if ARCHIVE_NAME.search(name) and url:
+            downloads.append(Download(name, url, str(item.get(f"downloadmd5sum{number}") or "")))
+    return [download for download in downloads if not OTHER_SYSTEM.search(download.name)] or downloads
+
+
+def choose_download(page_id, folder):
+    listing = folder / "listing.json"
+    fetch(STORE_API.format(page_id), listing, MAX_LISTING)
+    try:
+        item = json.loads(listing.read_bytes())["data"][0]
+        kind = str(item["typename"])
+        title = printable(str(item["name"]))
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        raise InstallError("The store has no usable listing for that page.") from error
+    if "cursor" not in kind.lower():
+        raise InstallError(f"{title} is not a cursor theme. The store lists it under {printable(kind)}.")
+    downloads = store_downloads(item)
+    if not downloads:
+        raise InstallError(f"{title} has no archive to download from the store.")
+    if len(downloads) == 1:
+        return downloads[0]
+    choices = {}
+    for download in downloads:
+        label, number = download.name, 2
+        while label in choices:
+            label, number = f"{download.name} ({number})", number + 1
+        choices[label] = download
+    chosen = gum("filter", "--limit", "1", "--header", f"{title} has {len(choices)} downloads", options=choices)
+    return choices[chosen]
+
+
+def download_archive(url, folder):
+    if urlsplit(url).scheme != "https":
+        raise InstallError("Only https links can be installed.")
+    page_id = store_page_id(url)
+    if page_id:
+        download = choose_download(page_id, folder)
+        if urlsplit(download.url).scheme != "https":
+            raise InstallError("The store did not give an https link.")
+    else:
+        download = Download(unquote(Path(urlsplit(url).path).name), url, "")
+    print(f"Downloading {printable(download.name)}…", flush=True)
+    path = folder / "download"
+    fetch(download.url, path, MAX_DOWNLOAD)
+    if download.md5:
+        with path.open("rb") as file:
+            if hashlib.file_digest(file, "md5").hexdigest() != download.md5.lower():
+                raise InstallError("The download does not match the store's checksum.")
+    else:
+        print("There is no checksum for this download, so it could not be checked.")
+    return path, download.name
+
+
+def local_path(text):
+    if text.startswith("file://"):
+        text = unquote(urlsplit(text).path)
+    if not Path(text).expanduser().exists():
+        try:
+            words = shlex.split(text)
+        except ValueError:
+            words = []
+        if len(words) == 1:
+            text = words[0]
+            if text.startswith("file://"):
+                text = unquote(urlsplit(text).path)
+    path = Path(text).expanduser()
+    if not path.is_file():
+        raise InstallError(f"Could not find a file at {printable(text)}")
+    return path
+
+
+def obtain_archive(source, folder):
+    source = source.strip()
+    host = source.split("/", 1)[0].lower()
+    if any(host == store or host.endswith("." + store) for store in STORES):
+        source = "https://" + source
+    if re.match(r"(?!file:)[a-z][a-z0-9+.-]*://", source, re.I):
+        return download_archive(source, folder)
+    path = local_path(source)
+    return path, path.name
+
+
+def tar_members(archive):
+    for member in archive:
+        yield member, (lambda member=member: archive.extractfile(member))
+
+
+def zip_members(archive):
+    for entry in archive.infolist():
+        member = tarfile.TarInfo(entry.filename)
+        member.size = entry.file_size
+        mode = entry.external_attr >> 16
+        if entry.is_dir():
+            member.type = tarfile.DIRTYPE
+        elif stat.S_ISLNK(mode):
+            member.type = tarfile.SYMTYPE
+            with archive.open(entry) as file:
+                member.linkname = os.fsdecode(file.read(MAX_LINK))
+        yield member, (lambda entry=entry: archive.open(entry))
+
+
+def unpack_members(members, destination):
+    budget = Budget()
+    for member, open_member in members:
+        budget.spend_file()
+        try:
+            member = tarfile.data_filter(member, str(destination))
+        except (tarfile.AbsoluteLinkError, tarfile.LinkOutsideDestinationError, tarfile.SpecialFileError):
+            continue
+        except tarfile.FilterError as error:
+            raise InstallError("The archive tries to write outside its own folder.") from error
+        path = destination / member.name
+        if member.isdir():
+            path.mkdir(parents=True, exist_ok=True)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        if member.issym():
+            path.symlink_to(member.linkname)
+        elif member.islnk():
+            original = destination / member.linkname
+            if original.is_file():
+                with original.open("rb") as source:
+                    budget.copy(source, path)
+        elif member.isfile():
+            with open_member() as source:
+                budget.copy(source, path)
+
+
+def unpack(path, destination):
+    destination.mkdir()
+    try:
+        with limited_memory(), path.open("rb") as file:
+            start = file.read(6)
+            file.seek(0)
+            if start.startswith(b"PK"):
+                with zipfile.ZipFile(file) as archive:
+                    unpack_members(zip_members(archive), destination)
+            else:
+                opener = next((opener for magic, opener in COMPRESSIONS if start.startswith(magic)), None)
+                with opener(file) if opener else file as unpacked:
+                    reader = LimitedReader(unpacked)
+                    with tarfile.open(fileobj=reader, mode="r|", tarinfo=StrictTarInfo) as archive:
+                        unpack_members(tar_members(archive), destination)
+                    while reader.read(CHUNK):
+                        pass
+    except (
+        tarfile.TarError, zipfile.BadZipFile, gzip.BadGzipFile, zlib.error, lzma.LZMAError, zstd.ZstdError,
+        EOFError, NotImplementedError, RuntimeError, struct.error,
+    ) as error:
+        raise InstallError("That file is not a tar or zip archive that can be read.") from error
+
+
+def is_usable_cursor(entry, root):
+    if not entry.name.isprintable() or not entry.resolve().is_relative_to(root):
+        return False
+    try:
+        return entry.is_file() and bool(read_cursor(entry, PictureBudget()))
+    except (ValueError, struct.error):
+        return False
+
+
+def find_themes(root, archive_name):
+    themes = {}
+    for folder, folders, _files in os.walk(root):
+        if "cursors" not in folders:
+            continue
+        folders.remove("cursors")
+        cursors = Path(folder) / "cursors"
+        if not cursors.resolve().is_relative_to(root):
+            continue
+        if not any(is_usable_cursor(entry, root) for entry in cursors.iterdir()):
+            continue
+        name = ARCHIVE_NAME.sub("", archive_name) if Path(folder) == root else Path(folder).name
+        check_name(name)
+        if name in themes:
+            raise InstallError(f"The archive has two themes called {name}.")
+        themes[name] = Path(folder)
+    if not themes:
+        raise InstallError("The archive has no cursor themes in it.")
+    return dict(sorted(themes.items()))
+
+
+def check_name(name):
+    if not usable_name(name) or name.startswith(SCALED_PREFIX) or name in RESERVED_NAMES:
+        raise InstallError(f"A theme called “{printable(name)}” cannot be used.")
+
+
+def copy_cursors(source, target, root, budget):
+    target.mkdir()
+    entries = {entry.name: entry for entry in source.iterdir() if is_usable_cursor(entry, root)}
+    for name, entry in entries.items():
+        budget.spend_file()
+        link = os.readlink(entry) if entry.is_symlink() else ""
+        if link in entries and link != name:
+            (target / name).symlink_to(link)
+        else:
+            with entry.open("rb") as file:
+                budget.copy(file, target / name)
+
+
+def install_theme(name, source, root, budget, replacing):
+    destination = ICONS / name
+    if destination.is_symlink():
+        raise InstallError(f"{display_path(destination)} is a link, so it was left alone.")
+    if (destination / "cursors").is_dir() and not replacing:
+        raise InstallError(f"{name} appeared in {display_path(destination)} while this was installing. Run it again to replace it.")
+    staging = staging_folder()
+    try:
+        copy_cursors(source / "cursors", staging / "cursors", root, budget)
+        index = source / "index.theme"
+        if index.is_file() and index.resolve().is_relative_to(root):
+            with index.open("rb") as file:
+                budget.copy(file, staging / "index.theme")
+        else:
+            (staging / "index.theme").write_text(f"[Icon Theme]\nName={name}\n", encoding="utf-8")
+        if not destination.exists():
+            staging.rename(destination)
+        elif (destination / "cursors").is_dir():
+            exchange(staging / "cursors", destination / "cursors")
+        else:
+            (staging / "cursors").rename(destination / "cursors")
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def install(source, installed):
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="cursor-style-", dir=CACHE) as temporary:
+        folder = Path(temporary).resolve()
+        archive, archive_name = obtain_archive(source, folder)
+        root = folder / "unpacked"
+        unpack(archive, root)
+        budget = Budget()
+        for name, theme in find_themes(root, archive_name).items():
+            existing = next((icons / name for icons in ROOTS if (icons / name / "cursors").is_dir()), None)
+            question = f"{name} is already installed in {display_path(existing or ICONS / name)}. Replace it?"
+            if existing and existing != ICONS / name:
+                question = (
+                    f"{name} is already in {display_path(existing)}. "
+                    f"Install this one in {display_path(ICONS / name)} and use it instead?"
+                )
+            if existing and not confirm(question):
+                print(f"Kept the {name} you already have in {display_path(existing)}")
+                continue
+            with cursor_lock():
+                install_theme(name, theme, root, budget, existing is not None)
+            print(f"Installed {name} in {display_path(ICONS / name)}")
+            installed.append(name)
+
+
+def choose_theme(names):
+    if len(names) < 2:
+        return names[0] if names else None
+    try:
+        chosen = gum("filter", "--limit", "1", "--header", "Which one do you want to use? Esc keeps your current cursor.", options=names)
+    except Cancelled:
+        return None
+    return chosen if chosen in names else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", nargs="?", help="Store page, https link or archive path. Asks when left out.")
+    args = parser.parse_args()
+    for closing in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(closing, lambda number, _frame: sys.exit(128 + number))
+    installed = []
+    try:
+        source = args.source or gum(
+            "input", "--char-limit", "0", "--width", "80",
+            "--header", "Paste a link, or drop a cursor file here",
+            "--placeholder", "https://www.gnome-look.org/p/…",
+        )
+        install(source, installed)
+        theme = choose_theme(installed)
+        if theme:
+            if subprocess.run([SCRIPTS / "cursor-style-set", theme], stdout=subprocess.DEVNULL, check=False).returncode:
+                raise InstallError(f"{theme} is installed, but switching to it did not work.")
+            print(f"Switched to {theme}.")
+            installed.clear()
+    except (Cancelled, KeyboardInterrupt):
+        sys.exit(130)
+    except InstallError as error:
+        sys.exit(str(error))
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(printable(f"The cursor could not be installed. {error}"))
+    finally:
+        if installed:
+            refreshed = subprocess.run([SCRIPTS / "cursor-menu", "reload"], check=False).returncode == 0
+            if not refreshed and sys.exception() is None:
+                sys.exit("The themes are installed, but the menu could not be refreshed.")
+
+
+if __name__ == "__main__":
+    main()

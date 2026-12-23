@@ -1,0 +1,386 @@
+#!/usr/bin/python3 -IB
+"""Build the Appearance > Cursor menu from cursor themes installed on this machine.
+
+Scans ~/.local/share/icons, ~/.icons, and /usr/share/icons for directories
+that contain cursors/. Themes that start with the same words share a submenu. cursor-menu reload runs this scan and reloads the
+running menu.
+"""
+
+import argparse
+import json
+import re
+import struct
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from cursor_style_common import IMAGE_TYPE, ROOTS, SCALED_PREFIX, config_dir, read_text, removable_cursors, usable_name, write_text
+
+ICON = "\U000f01c0"
+INSTALL_ACTION = "omarchy-launch-floating-terminal-with-presentation cursor-style-install"
+REMOVE_ACTION = "cursor-style-remove"
+# Hyprland pointer sensitivity. 0 is unmodified. Labels are what cursor-style-speed prints.
+SPEEDS = (
+    ("n1", "-1"),
+    ("n075", "-0.75"),
+    ("n05", "-0.5"),
+    ("n025", "-0.25"),
+    ("0", "0"),
+    ("025", "0.25"),
+    ("05", "0.5"),
+    ("075", "0.75"),
+    ("1", "1"),
+)
+TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|[{}\[\],:]|[^\s"{}\[\],:/]+|\S', re.S)
+
+# Familiar labels that the folder name does not already spell out.
+LOOSE_LABELS = {
+    "tetoW": "Teto",
+}
+LOOSE_IDS = {
+    "tetoW": "teto",
+    "Korkhon 2.0": "korkhon",
+}
+
+RESERVED = {"default", "install", "remove", "size", "speed"}
+SEPARATORS = re.compile(r"[-_ ]+")
+FILLER_WORDS = {"cursor", "cursors", "xcursor"}
+SMALLEST_GROUP = 3
+LONGEST_LIST = 12
+
+
+def theme_dir(name):
+    if not usable_name(name):
+        return None
+    for root in ROOTS:
+        path = root / name
+        if (path / "cursors").is_dir():
+            return path
+    return None
+
+
+def shipped_sizes(name):
+    directory = theme_dir(name)
+    if directory is None:
+        return []
+    cursors = directory / "cursors"
+    path = cursors / "left_ptr"
+    if not path.is_file():
+        files = sorted(
+            entry for entry in cursors.iterdir()
+            if entry.is_file() and not entry.name.startswith(".")
+        )
+        path = files[0] if files else None
+    if path is None:
+        return []
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return []
+    if len(data) < 16 or data[:4] != b"Xcur":
+        return []
+    _, _, _, ntoc = struct.unpack_from("<4sIII", data, 0)
+    offset = 16
+    found = set()
+    for _ in range(min(ntoc, 4096)):
+        if offset + 12 > len(data):
+            break
+        kind, subtype, _position = struct.unpack_from("<III", data, offset)
+        offset += 12
+        if kind == IMAGE_TYPE and 0 < subtype <= 512:
+            found.add(subtype)
+    return sorted(found)
+
+
+def size_choices():
+    return (8, 10, 12, 16, 20, 24, 28, 32, 48, 64, 128)
+
+
+def discover():
+    found = {}
+    for root in ROOTS:
+        if not root.is_dir():
+            continue
+        for entry in root.iterdir():
+            name = entry.name
+            if name in found or name == "default" or name.startswith(SCALED_PREFIX) or not usable_name(name):
+                continue
+            if entry.is_dir() and (entry / "cursors").is_dir():
+                found[name] = entry
+    return found
+
+
+def slug(value):
+    text = re.sub(r"[^a-z0-9]+", "-", value.lower().replace("_", "-"))
+    return text.strip("-") or "item"
+
+
+def unique(base, taken):
+    candidate = base
+    number = 2
+    while candidate in taken:
+        candidate = f"{base}-{number}"
+        number += 1
+    taken.add(candidate)
+    return candidate
+
+
+def shell_single(value):
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def pretty_words(words):
+    pretty = []
+    for word in [word for word in words if word.lower() not in FILLER_WORDS] or words:
+        if word.lower() == "catppucin":
+            pretty.append("Catppuccin")
+        elif word[0].isdigit():
+            pretty.append(word.upper())
+        else:
+            pretty.append(word[0].upper() + word[1:])
+    return " ".join(pretty) or "Standard"
+
+
+def row(key, fields):
+    payload = json.dumps(fields, ensure_ascii=False, separators=(", ", ":"))
+    return f'  "{key}": {payload},'
+
+
+def theme_row(key, label, theme):
+    return row(key, {
+        "icon": ICON,
+        "label": label,
+        "checked": f'[[ "$(cursor-style-current)" == {shell_single(theme)} ]]',
+        "action": f"cursor-style-set {shell_single(theme)}",
+        "description": theme,
+    })
+
+
+def submenu(key, label, title):
+    return row(key, {"icon": ICON, "label": label, "title": title})
+
+
+class Entry(NamedTuple):
+    words: tuple
+    theme: str | None
+    entries: list
+
+
+def shared_words(entries):
+    first = entries[0].words
+    count = 0
+    while all(len(entry.words) > count and entry.words[count].casefold() == first[count].casefold() for entry in entries):
+        count += 1
+    return first[:count]
+
+
+def grouped(entries, short_enough=0):
+    """Put themes that start with the same words together, splitting groups that are too long to browse."""
+    if len(entries) <= short_enough:
+        return entries
+    families = {}
+    for entry in entries:
+        families.setdefault(entry.words[0].casefold() if entry.words else "", []).append(entry)
+    result = []
+    for first_word, family in families.items():
+        if not first_word or len(family) < SMALLEST_GROUP:
+            result += family
+            continue
+        shared = shared_words(family)
+        inside = grouped([entry._replace(words=entry.words[len(shared):]) for entry in family], LONGEST_LIST)
+        if len(inside) < SMALLEST_GROUP:
+            result += [entry._replace(words=shared + entry.words) for entry in inside]
+        else:
+            result.append(Entry(shared, None, inside))
+    return result
+
+
+def static_rows():
+    lines = [
+        submenu("appearance.cursor", "Cursor", "Mouse Cursor"),
+        row("appearance.cursor.default", {
+            "icon": ICON,
+            "label": "Omarchy default",
+            "checked": '[[ "$(cursor-style-current)" == default && "$(cursor-style-size)" == 24 ]]',
+            "action": "cursor-style-set --default",
+        }),
+        row("appearance.cursor.install", {"icon": ICON, "label": "Install…", "action": INSTALL_ACTION}),
+        row("install.style.cursor", {"icon": ICON, "label": "Cursor", "action": INSTALL_ACTION}),
+    ]
+    if removable_cursors():
+        lines.append(row("appearance.cursor.remove", {"icon": ICON, "label": "Remove…", "action": REMOVE_ACTION}))
+        lines.append(row("remove.cursor", {"icon": ICON, "label": "Cursor", "action": REMOVE_ACTION}))
+    lines.append(submenu("appearance.cursor.size", "Size", "Cursor Size"))
+    for size in size_choices():
+        lines.append(row(f"appearance.cursor.size.{size}", {
+            "icon": ICON,
+            "label": str(size),
+            "checked": f'[[ "$(cursor-style-size)" == {size} ]]',
+            "action": f"cursor-style-set --size {size}",
+        }))
+    listed = " ".join(map(str, size_choices()))
+    lines.append(row("appearance.cursor.size.custom", {
+        "icon": ICON,
+        "label": "Custom…",
+        "checked": f'[[ " {listed} " != *" $(cursor-style-size) "* ]]',
+        "action": "cursor-style-set --size custom",
+    }))
+    lines.append(submenu("appearance.cursor.speed", "Speed", "Pointer Speed"))
+    for item_id, label in SPEEDS:
+        fields = {
+            "icon": ICON,
+            "label": label,
+            "checked": f'[[ "$(cursor-style-speed)" == "{label}" ]]',
+            "action": f"cursor-style-set --speed {label}",
+        }
+        if label == "0":
+            fields["description"] = "Omarchy default"
+        lines.append(row(f"appearance.cursor.speed.{item_id}", fields))
+    return lines
+
+
+def entry_rows(parent, entries, taken):
+    lines = []
+    for entry in sorted(entries, key=lambda entry: ([word.casefold() for word in entry.words], entry.theme or "")):
+        label = pretty_words(entry.words)
+        if entry.theme is None:
+            key = f"{parent}.{unique(slug('-'.join(entry.words)), taken)}"
+            lines += [submenu(key, label, label), *entry_rows(key, entry.entries, set())]
+        elif parent == "appearance.cursor":
+            key = f"{parent}.{unique(LOOSE_IDS.get(entry.theme, slug(entry.theme)), taken)}"
+            lines.append(theme_row(key, LOOSE_LABELS.get(entry.theme, entry.theme), entry.theme))
+        else:
+            key = f"{parent}.{unique(slug('-'.join(entry.words) or 'standard'), taken)}"
+            lines.append(theme_row(key, label, entry.theme))
+    return lines
+
+
+def build():
+    themes = [Entry(tuple(filter(None, SEPARATORS.split(name))), name, []) for name in sorted(discover())]
+    return "\n".join(static_rows() + entry_rows("appearance.cursor", grouped(themes), set(RESERVED))) + "\n"
+
+
+class Member(NamedTuple):
+    key: str
+    start: int
+    value: int
+    end: int
+    after_comma: int
+
+
+def tokens(text, start=0):
+    for match in TOKEN.finditer(text, start):
+        if not match[0].startswith(("//", "/*")):
+            yield match
+
+
+def check_readable(text):
+    marks = [token[0] for token in tokens(text)]
+    kept = [mark for mark, following in zip(marks, [*marks[1:], ""]) if mark != "," or following not in ("}", "]")]
+    try:
+        readable = isinstance(json.loads(" ".join(kept)), dict)
+    except ValueError:
+        readable = False
+    if not readable:
+        raise SystemExit("The Omarchy menu file could not be read, so it was left alone.")
+
+
+def object_members(text, opening):
+    """Return the members of the object that starts at opening, and where it closes."""
+    members = []
+    depth = 0
+    key = value = None
+    end = opening
+    for token in tokens(text, opening):
+        mark = token[0]
+        if mark in ("}", "]"):
+            depth -= 1
+        closed = depth == 0 and mark == "}"
+        if key and (closed or (depth == 1 and mark == ",")):
+            members.append(Member(json.loads(key[0]), key.start(), value, end, 0 if closed else token.end()))
+            key = value = None
+        elif key is None and not closed:
+            key = token if depth else None
+        elif value is None and mark != ":":
+            value = token.start()
+        if closed:
+            return members, token.start()
+        if mark in ("{", "["):
+            depth += 1
+        end = token.end()
+    raise ValueError("the object does not end")
+
+
+def is_cursor_row(key):
+    return key.startswith(("appearance.cursor.", "style.cursor.")) or key in (
+        "appearance.cursor", "style.cursor", "install.style.cursor", "remove.cursor",
+    )
+
+
+def without_cursor_rows(text, opening):
+    members, _closing = object_members(text, opening)
+    for member in reversed(members):
+        if not is_cursor_row(member.key):
+            continue
+        start, end = member.start, member.after_comma or member.end
+        line_start = text.rfind("\n", 0, start) + 1
+        line_end = text.find("\n", end)
+        if line_end >= 0 and not text[line_start:start].strip() and not text[end:line_end].strip():
+            start, end = line_start, line_end + 1
+        text = text[:start] + text[end:]
+    return text
+
+
+def items_object(text, opening):
+    for member in object_members(text, opening)[0]:
+        if member.key == "items" and text[member.value] == "{":
+            return member.value
+    return opening
+
+
+def merged_menu(text, fragment):
+    first = next(tokens(text), None)
+    if first is None:
+        text = text.rstrip() + "\n{\n}\n" if text.strip() else "{\n}\n"
+        first = next(tokens(text))
+    check_readable(text)
+    text = without_cursor_rows(text, first.start())
+    opening = items_object(text, first.start())
+    text = without_cursor_rows(text, opening)
+    members, closing = object_members(text, opening)
+    if members and not members[-1].after_comma:
+        end = members[-1].end
+        text = text[:end] + "," + text[end:]
+        closing += 1
+    return text[:closing].rstrip() + "\n" + fragment.strip("\n") + "\n" + text[closing:]
+
+
+def reload_menu():
+    path = config_dir() / "omarchy/extensions/omarchy-menu.jsonc"
+    updated = merged_menu(read_text(path), build())
+    write_text(path, updated if updated.endswith("\n") else updated + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate the Appearance > Cursor menu fragment.")
+    parser.add_argument("output", nargs="?", help="Write the fragment to this path instead of stdout.")
+    parser.add_argument("--reload", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--sizes", metavar="THEME", help="Print bitmap sizes shipped by THEME.")
+    args = parser.parse_args()
+    if args.sizes:
+        for size in shipped_sizes(args.sizes):
+            print(size)
+        return
+    if args.reload:
+        reload_menu()
+        return
+    text = build()
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+
+
+if __name__ == "__main__":
+    main()

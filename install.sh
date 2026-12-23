@@ -1,46 +1,40 @@
 #!/bin/bash
-# Install the cursor switcher and merge the Style > Cursor menu.
+# Install the cursor switcher and reload Appearance > Cursor from installed themes.
 
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
 BIN_DIR="${HOME}/.local/bin"
-MENU="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions/omarchy-menu.jsonc"
 
 install -d "$BIN_DIR"
-install -m 0755 "$ROOT/bin/omarchy-cursor-set" "$BIN_DIR/omarchy-cursor-set"
-ln -sfn omarchy-cursor-set "$BIN_DIR/omarchy-cursor-current"
-ln -sfn omarchy-cursor-set "$BIN_DIR/omarchy-cursor-size"
+for command in cursor-menu cursor-style-{install,menu,remove,save,scale,set}; do
+  install -m 0755 "$ROOT/bin/$command" "$BIN_DIR/$command"
+done
+install -m 0644 "$ROOT/bin/cursor_style_common.py" "$BIN_DIR/cursor_style_common.py"
+ln -sfn cursor-style-set "$BIN_DIR/cursor-style-current"
+ln -sfn cursor-style-set "$BIN_DIR/cursor-style-size"
+ln -sfn cursor-style-set "$BIN_DIR/cursor-style-speed"
 
-install -d "$(dirname "$MENU")"
-if [[ ! -f $MENU ]]; then
-  printf '{\n}\n' > "$MENU"
-fi
+for old in set menu; do
+  if grep -qsxE '# Apply an Xcursor theme (or size )?and keep it across login\.|"""Build the Style > Cursor menu from cursor themes installed on this machine\.' "$BIN_DIR/omarchy-cursor-$old"; then
+    rm "$BIN_DIR/omarchy-cursor-$old"
+  fi
+done
+for old in current size speed; do
+  if [[ $(readlink "$BIN_DIR/omarchy-cursor-$old") == omarchy-cursor-set ]]; then
+    rm "$BIN_DIR/omarchy-cursor-$old"
+  fi
+done
 
-python3 - "$MENU" "$ROOT/menu-entries.jsonc" << 'PY'
-import sys
-menu_path, fragment_path = sys.argv[1:]
-text = open(menu_path).read()
-fragment = open(fragment_path).read().strip("\n")
+PROFILE="$HOME/.bash_profile"
+for candidate in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+  if [[ -f $candidate ]]; then
+    PROFILE=$candidate
+    break
+  fi
+done
+"$BIN_DIR/cursor-style-save" profile "$PROFILE"
 
-def is_cursor_row(line):
-    stripped = line.lstrip()
-    return stripped.startswith('"style.cursor":') or stripped.startswith('"style.cursor.')
+"$BIN_DIR/cursor-menu" reload
 
-kept = [line for line in text.splitlines() if not is_cursor_row(line)]
-body = "\n".join(kept).rstrip()
-idx = body.rfind("}")
-if idx < 0:
-    raise SystemExit(f"no closing brace in {menu_path}")
-head = body[:idx].rstrip()
-if not head.endswith("{") and not head.endswith(","):
-    head += ","
-open(menu_path, "w").write(head + "\n" + fragment + "\n" + body[idx:])
-print(f"refreshed cursor menu in {menu_path}")
-PY
-
-if command -v omarchy >/dev/null 2>&1; then
-  omarchy menu refresh >/dev/null 2>&1 || true
-fi
-
-echo "Installed omarchy-cursor-set. Open Style → Cursor."
+echo "Installed. Open Appearance → Cursor. After adding or removing a theme, run cursor-menu reload."

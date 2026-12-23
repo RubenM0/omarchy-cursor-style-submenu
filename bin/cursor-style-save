@@ -1,0 +1,164 @@
+#!/usr/bin/python3 -IB
+"""Save cursor choices in the files Hyprland, GTK, X11 and login shells read."""
+
+import argparse
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from cursor_style_common import config_dir, read_text, state_dir, usable_name, write_all, write_text
+
+OLD_CURSOR_LINE = re.compile(
+    r'^hl\.env\("(?:XCURSOR_THEME|HYPRCURSOR_THEME|XCURSOR_SIZE|HYPRCURSOR_SIZE)", "[^"\n]*"\)[ \t]*(?:\n|\Z)', re.M
+)
+SPEED_BEGIN = "-- BEGIN omarchy-cursor-set pointer speed"
+SPEED_END = "-- END omarchy-cursor-set pointer speed"
+PROFILE_BEGIN = "# >>> cursor-style >>>"
+PROFILE_END = "# <<< cursor-style <<<"
+PROFILE_BLOCK = f"""{PROFILE_BEGIN}
+if [ -r "${{XDG_STATE_HOME:-$HOME/.local/state}}/cursor-style/env" ]; then
+  . "${{XDG_STATE_HOME:-$HOME/.local/state}}/cursor-style/env"
+fi
+{PROFILE_END}
+"""
+
+
+def lua_string(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def shell_string(value):
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def updated_ini(original, section, updates):
+    newline = "\r\n" if "\r\n" in original else "\n"
+    lines = original.replace("\r\n", "\n").removesuffix("\n").split("\n") if original else []
+    header = f"[{section}]"
+    start = next((i for i, line in enumerate(lines) if line.strip() == header), None)
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        start = len(lines)
+        lines.append(header)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if re.fullmatch(r"\s*\[.*\]\s*", lines[i])), len(lines)
+    )
+    missing = dict(updates)
+    for i in range(start + 1, end):
+        key = lines[i].split("=", 1)[0].strip()
+        if key in updates:
+            lines[i] = f"{key}={updates[key]}"
+            missing.pop(key, None)
+    lines[end:end] = [f"{key}={value}" for key, value in missing.items()]
+    return newline.join(lines) + newline
+
+
+def save_cursor(theme, loaded, size):
+    if not (usable_name(theme) and usable_name(loaded)):
+        sys.exit("That cursor theme name cannot be used.")
+    texts = {}
+    hyprland = config_dir() / "hypr/hyprland.lua"
+    if hyprland.exists():
+        texts[hyprland] = OLD_CURSOR_LINE.sub("", read_text(hyprland))
+
+    lua = [
+        "hl.config({ cursor = { enable_hyprcursor = false } })",
+        f'hl.env("XCURSOR_THEME", {lua_string(loaded)})',
+        f'hl.env("XCURSOR_SIZE", "{size}")',
+        f'hl.env("HYPRCURSOR_SIZE", "{size}")',
+    ]
+    # shortcut: Omarchy runs every lua file here; move it if that loader stops.
+    texts[state_dir() / "omarchy/toggles/hypr/cursor.lua"] = "\n".join(lua) + "\n"
+
+    gtk = {"gtk-cursor-theme-name": theme.replace("\\", "\\\\"), "gtk-cursor-theme-size": size}
+    for version in ("3.0", "4.0"):
+        path = config_dir() / f"gtk-{version}/settings.ini"
+        texts[path] = updated_ini(read_text(path), "Settings", gtk)
+
+    fallback = Path.home() / ".icons/default/index.theme"
+    index = read_text(fallback) or "[Icon Theme]\nName=Default\nComment=Default Cursor Theme\n"
+    texts[fallback] = updated_ini(index, "Icon Theme", {"Inherits": loaded})
+
+    texts[state_dir() / "cursor-style/env"] = (
+        f"export XCURSOR_THEME={shell_string(loaded)}\n"
+        f"export XCURSOR_SIZE='{size}'\n"
+        f"export HYPRCURSOR_SIZE='{size}'\n"
+    )
+    try:
+        write_all(texts)
+    except OSError as error:
+        sys.exit(f"The cursor was not changed. {error}")
+    print("; ".join(lua))
+
+
+def without_speed_block(text):
+    lines = text.splitlines(keepends=True)
+    start = stop = None
+    for i, line in enumerate(lines):
+        if line.startswith(SPEED_BEGIN):
+            start = i
+        elif line.startswith(SPEED_END) and start is not None:
+            stop = i
+            break
+    if stop is None:
+        return text
+    if start > 0 and not lines[start - 1].strip():
+        start -= 1
+    return "".join(lines[:start] + lines[stop + 1:])
+
+
+def save_speed(speed):
+    path = config_dir() / "hypr/input.lua"
+    text = without_speed_block(read_text(path))
+    if speed != "0":
+        if text:
+            text = text.removesuffix("\n").removesuffix("\n") + "\n\n"
+        text += (
+            f"{SPEED_BEGIN}\nhl.config({{\n  input = {{\n    sensitivity = {speed},\n  }},\n}})\n{SPEED_END}\n"
+        )
+    changed = bool(text or path.exists()) and write_text(path, text)
+    print("changed" if changed else "unchanged")
+
+
+def save_profile(path):
+    original = read_text(path)
+    if PROFILE_BLOCK in original:
+        return
+    text = original
+    begin = text.rfind(PROFILE_BEGIN)
+    if begin >= 0 and PROFILE_BLOCK.startswith(text[begin:]):
+        text = text[:begin].removesuffix("\n")
+    if original:
+        backup = Path(f"{path}.cursor-style.bak")
+        if backup.is_symlink() or backup.exists():
+            backup = Path(tempfile.mkstemp(prefix=f"{backup.name}.", dir=backup.parent)[1])
+        shutil.copy(path, backup)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    write_text(path, f"{text}\n{PROFILE_BLOCK}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    cursor = commands.add_parser("cursor", help="Save a cursor and print the Lua that applies it now.")
+    cursor.add_argument("theme")
+    cursor.add_argument("loaded", help="Theme folder that Hyprland loads.")
+    cursor.add_argument("size")
+    commands.add_parser("speed").add_argument("speed")
+    commands.add_parser("profile").add_argument("path")
+    args = parser.parse_args()
+    if args.command == "cursor":
+        save_cursor(args.theme, args.loaded, args.size)
+    elif args.command == "speed":
+        save_speed(args.speed)
+    else:
+        save_profile(args.path)
+
+
+if __name__ == "__main__":
+    main()

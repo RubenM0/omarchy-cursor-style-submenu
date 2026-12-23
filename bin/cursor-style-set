@@ -1,0 +1,384 @@
+#!/bin/bash
+# Apply an Xcursor theme or size and keep it across login.
+# The compositor cursor, gsettings, GTK settings, ~/.icons/default, and the
+# systemd activation environment are updated together. The choice is not
+# written into hyprland.lua. Omarchy already loads a state file after it
+# resets the cursor size to 24.
+# A requested size is kept. Hyprcursor is turned off: the menu lists XCursor
+# themes, and with Hyprcursor off Hyprland reads XCURSOR_SIZE and scales it.
+# Omarchy launches apps through a login shell, so the profile block added by
+# install.sh gives them the saved cursor. Already-open apps keep the cursor
+# they loaded until they are restarted. Pointer speed is Hyprland's
+# input.sensitivity, from -1 to 1. cursor-style-current prints the active
+# theme name. cursor-style-size prints the active logical size.
+# cursor-style-speed prints the active sensitivity.
+
+set -euo pipefail
+
+HYPR_INPUT="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/input.lua"
+CURSOR_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr/cursor.lua"
+LOCK="${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/lock"
+SCALED_PREFIX="cursor-style-scaled-"
+SOURCE_KEY="X-Cursor-Style-Source="
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+
+saved_theme() {
+  local theme quote
+  theme=$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null || true)
+  if [[ $theme == [\'\"]*[\'\"] ]]; then
+    quote=${theme:0:1}
+    theme=${theme:1:-1}
+    theme=${theme//"\\$quote"/"$quote"}
+    theme=${theme//'\\'/'\'}
+  fi
+  printf '%s\n' "$theme"
+}
+
+cursor_current() {
+  local theme index source
+  theme=$(saved_theme)
+  if [[ $theme == "$SCALED_PREFIX"* ]]; then
+    index="$HOME/.local/share/icons/$theme/index.theme"
+    if [[ -d ${index%/*} ]]; then
+      source=$(sed -n "s/^$SOURCE_KEY//p" "$index" 2>/dev/null | head -1 || true)
+      theme=${source:-$theme}
+    else
+      theme=${theme#"$SCALED_PREFIX"}
+      theme=${theme%-*}
+    fi
+  fi
+  printf '%s\n' "$theme"
+}
+
+cursor_size() {
+  local size
+  size=$(gsettings get org.gnome.desktop.interface cursor-size 2>/dev/null || true)
+  size=${size//[^0-9]/}
+  if [[ -z $size && -f $CURSOR_STATE ]]; then
+    size=$(sed -n 's/^hl.env("XCURSOR_SIZE", "\([0-9][0-9]*\)").*/\1/p' "$CURSOR_STATE" | head -1)
+  fi
+  printf '%s\n' "${size:-24}"
+}
+
+# Print a stable label. Menu checks compare against these exact strings.
+cursor_speed() {
+  hyprctl getoption input:sensitivity -j 2>/dev/null | /usr/bin/python3 -I -c '
+import json, sys
+raw = sys.stdin.read().strip()
+value = 0.0
+if raw:
+    try:
+        value = float(json.loads(raw).get("float", 0))
+    except (json.JSONDecodeError, TypeError, ValueError):
+        value = 0.0
+steps = (
+    (-1, "-1"),
+    (-0.75, "-0.75"),
+    (-0.5, "-0.5"),
+    (-0.25, "-0.25"),
+    (0, "0"),
+    (0.25, "0.25"),
+    (0.5, "0.5"),
+    (0.75, "0.75"),
+    (1, "1"),
+)
+for step, label in steps:
+    if abs(value - step) < 0.001:
+        print(label)
+        break
+else:
+    text = f"{value:.4f}".rstrip("0").rstrip(".")
+    print("0" if text in ("", "-0") else text)
+'
+}
+
+trimmed() {
+  local text=$1
+  text=${text#"${text%%[![:space:]]*}"}
+  text=${text%"${text##*[![:space:]]}"}
+  printf '%s\n' "$text"
+}
+
+is_whole_number() {
+  local LC_ALL=C
+  [[ $1 =~ ^[1-9][0-9]*$ ]]
+}
+
+# First Inherits= name, with surrounding whitespace removed. Spaces inside the
+# name stay: "DMZ White" is a theme, not two tokens.
+first_inherit() {
+  local inherits=$1
+  inherits=${inherits%%,*}
+  trimmed "$inherits"
+}
+
+# Hyprland needs a theme directory that contains cursors/. Omarchy's "default"
+# theme only inherits Adwaita, so follow one Inherits= hop when needed.
+# ~/.icons/default is our own XWayland fallback, so never treat it as the source
+# of the stock theme.
+hypr_theme() {
+  local theme=$1 dir inherits
+  if [[ $theme == default ]]; then
+    inherits=$(sed -n 's/^Inherits=//p' /usr/share/icons/default/index.theme 2>/dev/null | head -1)
+    inherits=$(first_inherit "$inherits")
+    printf '%s\n' "${inherits:-Adwaita}"
+    return
+  fi
+  for dir in "$HOME/.local/share/icons" "$HOME/.icons" /usr/share/icons; do
+    if [[ -d $dir/$theme/cursors ]]; then
+      printf '%s\n' "$theme"
+      return
+    fi
+  done
+  for dir in "$HOME/.local/share/icons" "$HOME/.icons" /usr/share/icons; do
+    if [[ -f $dir/$theme/index.theme ]]; then
+      inherits=$(sed -n 's/^Inherits=//p' "$dir/$theme/index.theme" | head -1)
+      inherits=$(first_inherit "$inherits")
+      if [[ -n $inherits ]]; then
+        printf '%s\n' "$inherits"
+        return
+      fi
+    fi
+  done
+  printf '%s\n' "$theme"
+}
+
+publish_cursor_env() {
+  local theme=$1 size=$2 lua=$3
+  # hyprctl setenv does not reach dispatcher environment. hl.env does.
+  hyprctl eval "$lua" >/dev/null
+  # VAR=VAL would split on "=" inside a theme name. Publish these names only.
+  XCURSOR_THEME=$theme XCURSOR_SIZE=$size HYPRCURSOR_SIZE=$size \
+    dbus-update-activation-environment --systemd \
+      XCURSOR_THEME XCURSOR_SIZE HYPRCURSOR_SIZE ||
+    echo "cursor-style-set: apps started by systemd keep the old cursor until you log in again" >&2
+  systemctl --user unset-environment HYPRCURSOR_THEME >/dev/null 2>&1 || true
+  xsetroot -cursor_name left_ptr >/dev/null 2>&1 || true
+}
+
+monitor_factor() {
+  local factor
+  factor=$(hyprctl monitors -j 2>/dev/null | jq '[.[].scale | ceil] + [2] | max' 2>/dev/null || true)
+  printf '%s\n' "${factor:-2}"
+}
+
+remove_unused_scaled_copies() {
+  local keep=$1 copy
+  for copy in "$HOME/.local/share/icons/$SCALED_PREFIX"*; do
+    if [[ ! -L $copy && ${copy##*/} != "$keep" ]] && grep -qs "^$SOURCE_KEY" "$copy/index.theme"; then
+      rm -rf "$copy"
+    fi
+  done
+}
+
+# theme is the menu name (gsettings). inherits is the directory Hyprland and
+# Xcursor can load. sync_gsettings_theme writes inherits back during setcursor,
+# so the user-facing name has to be restored afterwards.
+apply_cursor() {
+  local theme=$1 inherits=$2 size=$3 scaled lua old_theme old_size
+  if [[ -z $inherits || $inherits == default ]]; then
+    inherits=Adwaita
+  fi
+  if ! is_whole_number "$size"; then
+    echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
+    return 1
+  fi
+  if scaled=$("$SCRIPT_DIR/cursor-style-scale" "$inherits" "$size" --factors "$(monitor_factor)") &&
+    [[ $scaled != "$inherits" ]]; then
+    theme=$scaled
+    inherits=$scaled
+  fi
+  old_theme=$(saved_theme)
+  old_size=$(cursor_size)
+  if ! lua=$("$SCRIPT_DIR/cursor-style-save" cursor "$theme" "$inherits" "$size"); then
+    return 1
+  fi
+  if ! hyprctl setcursor "$inherits" "$size"; then
+    if [[ -n $old_theme ]]; then
+      "$SCRIPT_DIR/cursor-style-save" cursor "$old_theme" "$(hypr_theme "$old_theme")" "$old_size" >/dev/null
+    fi
+    echo "Hyprland did not accept the cursor, so the previous one was kept." >&2
+    return 1
+  fi
+  gsettings set org.gnome.desktop.interface cursor-theme "$theme"
+  gsettings set org.gnome.desktop.interface cursor-size "$size"
+  publish_cursor_env "$inherits" "$size" "$lua"
+  remove_unused_scaled_copies "$inherits"
+  "$SCRIPT_DIR/cursor-style-menu" --reload
+}
+
+# The speed is kept in a marked block so the commented input.lua template stays
+# untouched. 0 removes the block and returns to the speed set elsewhere.
+apply_speed() {
+  local speed=$1 normalized status errors backup
+  if ! normalized=$(/usr/bin/python3 -I -c '
+import math, sys
+try:
+    value = float(sys.argv[1])
+except ValueError:
+    raise SystemExit(2)
+if not math.isfinite(value) or value < -1 or value > 1:
+    raise SystemExit(2)
+steps = (-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1)
+for step in steps:
+    if abs(value - step) < 0.001:
+        value = step
+        break
+if abs(value) < 1e-9:
+    print("0")
+elif abs(value - round(value)) < 1e-9:
+    print(int(round(value)))
+else:
+    print(f"{value:.4f}".rstrip("0").rstrip("."))
+' "$speed"); then
+    echo "Usage: cursor-style-set --speed <sensitivity>" >&2
+    echo "Sensitivity is from -1 to 1. 0 is Omarchy's default." >&2
+    exit 2
+  fi
+  local created=0 before errors
+  backup=$(mktemp "${TMPDIR:-/tmp}/cursor-speed.XXXXXX")
+  if [[ -f $HYPR_INPUT ]]; then
+    cp "$HYPR_INPUT" "$backup"
+  else
+    created=1
+    : > "$backup"
+  fi
+  before=$(hyprctl configerrors 2>&1 || true)
+  status=$("$SCRIPT_DIR/cursor-style-save" speed "$normalized")
+  if [[ $status == changed ]]; then
+    if ! hyprctl reload >/dev/null 2>&1; then
+      errors="reload failed"
+    else
+      errors=$(hyprctl configerrors 2>&1 || true)
+    fi
+    if [[ ${errors-} == "reload failed" || "$errors" != "$before" ]]; then
+      if [[ $created -eq 1 ]]; then
+        rm -f "$HYPR_INPUT"
+      else
+        cp "$backup" "$HYPR_INPUT"
+      fi
+      hyprctl reload >/dev/null 2>&1 || true
+      rm -f "$backup"
+      echo "Hyprland rejected the pointer speed change." >&2
+      if [[ $errors != "reload failed" && -n ${errors//[[:space:]]/} ]]; then
+        printf '%s\n' "$errors" >&2
+      fi
+      exit 1
+    fi
+  fi
+  rm -f "$backup"
+  if [[ $normalized != 0 ]]; then
+    hyprctl eval "hl.config({ input = { sensitivity = ${normalized} } })" >/dev/null
+  elif [[ $status == unchanged ]]; then
+    hyprctl reload >/dev/null
+  fi
+}
+
+report_size_unchanged() {
+  omarchy-notification-send "Cursor size not changed" "$1" || true
+  echo "$1" >&2
+}
+
+typed_size() {
+  local size status=0
+  size=$(omarchy-menu-input "Cursor size (8 to 128)") || status=$?
+  if ((status == 1)); then
+    exit 130
+  elif ((status)); then
+    report_size_unchanged "The Omarchy menu could not be opened."
+    exit 1
+  fi
+  size=$(trimmed "$size")
+  if ! is_whole_number "$size" || ((${#size} > 3 || size < 8 || size > 128)); then
+    report_size_unchanged "Type a whole number from 8 to 128."
+    exit 2
+  fi
+  printf '%s\n' "$size"
+}
+
+cmd=$(basename "$0")
+if [[ ${1-} == --current || $cmd == cursor-style-current ]]; then
+  cursor_current
+  exit 0
+fi
+
+if [[ $cmd == cursor-style-size && $# -eq 0 ]]; then
+  cursor_size
+  exit 0
+fi
+
+if [[ $cmd == cursor-style-speed && $# -eq 0 ]]; then
+  cursor_speed
+  exit 0
+fi
+
+if [[ ${1-} == --size && ${2-} == custom ]]; then
+  size=$(typed_size)
+  set -- --size "$size"
+fi
+
+# cursor-style-remove calls this command while it holds the lock itself.
+if [[ ${CURSOR_STYLE_LOCK_HELD-} != 1 ]]; then
+  mkdir -p "$(dirname "$LOCK")"
+  exec {lock}>>"$LOCK"
+  if ! flock --wait 30 "$lock"; then
+    echo "Another cursor change is still running." >&2
+    exit 1
+  fi
+  rm -rf "$HOME/.local/share/icons/.cursor-style-staging" "$HOME/.icons/.cursor-style-staging" || true
+fi
+
+if [[ ${1-} == --default ]]; then
+  apply_cursor default "$(hypr_theme default)" 24
+  exit 0
+fi
+
+if [[ ${1-} == --size ]]; then
+  size=${2-}
+  if ! is_whole_number "$size"; then
+    echo "Usage: cursor-style-set --size <pixels>" >&2
+    exit 2
+  fi
+  theme=$(cursor_current)
+  if [[ -z $theme ]]; then
+    echo "No cursor theme is selected. Pick a theme first." >&2
+    exit 1
+  fi
+  apply_cursor "$theme" "$(hypr_theme "$theme")" "$size"
+  exit 0
+fi
+
+if [[ ${1-} == --speed ]]; then
+  if [[ $# -lt 2 ]]; then
+    echo "Usage: cursor-style-set --speed <sensitivity>" >&2
+    echo "Sensitivity is from -1 to 1. 0 is Omarchy's default." >&2
+    exit 2
+  fi
+  apply_speed "$2"
+  exit 0
+fi
+
+theme=${1-}
+if [[ -z $theme || $theme == -* || $theme == */* || $theme == *..* || $theme == *[[:cntrl:]]* ]]; then
+  echo "Usage: cursor-style-set <theme-directory-name>" >&2
+  echo "       cursor-style-set --size <pixels>" >&2
+  echo "       cursor-style-set --size custom" >&2
+  echo "       cursor-style-set --speed <sensitivity>" >&2
+  echo "       cursor-style-set --default" >&2
+  echo "       cursor-style-current" >&2
+  exit 2
+fi
+
+found=
+for dir in "$HOME/.local/share/icons" "$HOME/.icons" /usr/share/icons; do
+  if [[ -d $dir/$theme/cursors ]]; then
+    found=1
+    break
+  fi
+done
+if [[ -z $found ]]; then
+  echo "Cursor theme not found: $theme" >&2
+  exit 1
+fi
+
+apply_cursor "$theme" "$(hypr_theme "$theme")" "$(cursor_size)"

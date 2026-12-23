@@ -1,0 +1,178 @@
+#!/usr/bin/python3 -IB
+"""Build a copy of a cursor theme with exact images for a size.
+
+Prints the theme to apply: the original when it already ships every needed
+size, otherwise the scaled copy in ~/.local/share/icons.
+"""
+
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from cursor_style_common import (
+    ICONS, IMAGE_TYPE, ROOTS, SCALED_PREFIX, SOURCE_KEY, PictureBudget, exchange, printable, read_cursor, read_text,
+    staging_folder,
+)
+
+
+def write_cursor(path, images):
+    position = 16 + 12 * len(images)
+    with path.open("wb") as file:
+        file.write(struct.pack("<4s3I", b"Xcur", 16, 0x10000, len(images)))
+        for image in images:
+            file.write(struct.pack("<3I", IMAGE_TYPE, image.size, position))
+            position += 36 + len(image.pixels)
+        for image in images:
+            file.write(struct.pack(
+                "<9I", 36, IMAGE_TYPE, image.size, 1,
+                image.width, image.height, image.hot_x, image.hot_y, image.delay,
+            ))
+            file.write(image.pixels)
+
+
+def source_size(shipped, target):
+    larger = [size for size in shipped if size >= target]
+    if larger:
+        return min(larger)
+    largest = max(shipped)
+    whole = [size for size in shipped if target % size == 0 and size * 2 >= largest]
+    return max(whole, default=largest)
+
+
+def enlarge(image, factor):
+    row_bytes = image.width * 4
+    rows = []
+    for start in range(0, len(image.pixels), row_bytes):
+        row = image.pixels[start:start + row_bytes]
+        wide = b"".join(row[x:x + 4] * factor for x in range(0, row_bytes, 4))
+        rows.append(wide * factor)
+    return b"".join(rows)
+
+
+def resample(images, width, height):
+    # Cursor colours are premultiplied, so all four channels are resized
+    # independently. CMYK is ImageMagick's raw four-channel layout without alpha.
+    first = images[0]
+    result = subprocess.run(
+        [
+            "magick", "-size", f"{first.width}x{first.height}", "-depth", "8", "cmyk:-",
+            "-filter", "Triangle", "-resize", f"{width}x{height}!", "-depth", "8", "cmyk:-",
+        ],
+        input=b"".join(image.pixels for image in images),
+        capture_output=True,
+        check=True,
+    ).stdout
+    length = width * height * 4
+    if len(result) != length * len(images):
+        raise ValueError("ImageMagick returned an unexpected amount of data")
+    return [result[start:start + length] for start in range(0, len(result), length)]
+
+
+def scale_theme(cursors, targets):
+    budget = PictureBudget()
+    scaled = {name: [] for name in cursors}
+    smooth = defaultdict(list)
+    for name, images in cursors.items():
+        shipped = {image.size for image in images}
+        for target in targets:
+            source = source_size(shipped, target)
+            for image in (image for image in images if image.size == source):
+                width = max(1, round(image.width * target / source))
+                height = max(1, round(image.height * target / source))
+                budget.spend_picture(width, height)
+                resized = image._replace(
+                    size=target, width=width, height=height,
+                    hot_x=min(width - 1, round(image.hot_x * target / source)),
+                    hot_y=min(height - 1, round(image.hot_y * target / source)),
+                )
+                slot = len(scaled[name])
+                scaled[name].append(resized)
+                if target % source == 0:
+                    if target != source:
+                        scaled[name][slot] = resized._replace(pixels=enlarge(image, target // source))
+                else:
+                    smooth[image.width, image.height, width, height].append((name, slot, image))
+    for (_, _, width, height), jobs in smooth.items():
+        for (name, slot, _), pixels in zip(jobs, resample([job[2] for job in jobs], width, height)):
+            scaled[name][slot] = scaled[name][slot]._replace(pixels=pixels)
+    return scaled
+
+
+def find_theme(name):
+    for root in ROOTS:
+        if (root / name / "cursors").is_dir():
+            return root / name
+    raise ValueError("theme not found")
+
+
+def inherited_themes(theme):
+    for line in read_text(theme / "index.theme").split("\n"):
+        if line.startswith("Inherits="):
+            return line.strip() + "\n"
+    return ""
+
+
+def is_scaled_copy(folder):
+    return not folder.is_symlink() and f"\n{SOURCE_KEY}" in read_text(folder / "index.theme")
+
+
+def is_alias(entry):
+    return entry.is_symlink() and "/" not in os.readlink(entry)
+
+
+def build(name, size, factors):
+    theme = find_theme(name)
+    targets = [size * factor for factor in range(1, factors + 1)]
+    entries = sorted((theme / "cursors").iterdir())
+    files = [entry for entry in entries if entry.is_file() and not is_alias(entry)]
+    budget = PictureBudget()
+    cursors = {file.name: images for file in files if (images := read_cursor(file, budget))}
+    if not cursors:
+        raise ValueError("it has no Xcursor files")
+    if all(set(targets) <= {image.size for image in images} for images in cursors.values()):
+        return name
+
+    destination = ICONS / f"{SCALED_PREFIX}{name}-{size}"
+    replacing = os.path.lexists(destination)
+    if replacing and not is_scaled_copy(destination):
+        raise ValueError(f"{destination} was not made by this command")
+    staging = staging_folder()
+    try:
+        (staging / "cursors").mkdir()
+        for file_name, images in scale_theme(cursors, targets).items():
+            write_cursor(staging / "cursors" / file_name, images)
+        for entry in filter(is_alias, entries):
+            (staging / "cursors" / entry.name).symlink_to(os.readlink(entry))
+        (staging / "index.theme").write_text(
+            f"[Icon Theme]\nName={destination.name}\n{SOURCE_KEY}{name}\n{inherited_themes(theme)}",
+            encoding="utf-8", errors="surrogateescape",
+        )
+        if replacing:
+            exchange(staging, destination)
+        else:
+            staging.rename(destination)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return destination.name
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("theme")
+    parser.add_argument("size", type=int)
+    parser.add_argument("--factors", type=int, default=2, help="Largest monitor scale to prepare for.")
+    args = parser.parse_args()
+    try:
+        print(build(args.theme, args.size, args.factors))
+    except (OSError, ValueError, struct.error, subprocess.CalledProcessError) as error:
+        parser.exit(1, printable(f"Could not scale {args.theme}: {error}") + "\n")
+
+
+if __name__ == "__main__":
+    main()

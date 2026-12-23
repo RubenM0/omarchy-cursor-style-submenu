@@ -78,6 +78,14 @@ tests/run.sh
 
 The tests use a temporary home folder and stand-ins for the desktop commands, so they do not change your cursor.
 
+## Documentation
+
+If something goes wrong, or you want to change the plugin, start with [docs/README.md](docs/README.md). It has a troubleshooting table that people and coding agents can follow, and links to:
+
+- [How it works](docs/how-it-works.md): each feature and the files behind it
+- [Design decisions](docs/design-decisions.md): why it is built this way
+- [Bug log](docs/bug-log.md): earlier bugs, their fixes and the known limits
+
 ## Licence
 
 [MIT](LICENSE)

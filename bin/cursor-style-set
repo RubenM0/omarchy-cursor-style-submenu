@@ -20,6 +20,7 @@ HYPR_INPUT="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/input.lua"
 # shortcut: Omarchy runs every lua file here; move it if that loader stops.
 CURSOR_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr/cursor.lua"
 LAUNCH_ENV="${XDG_STATE_HOME:-$HOME/.local/state}/cursor-style/env"
+SCALED_PREFIX="cursor-style-scaled-"
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
 cursor_current() {
@@ -27,6 +28,10 @@ cursor_current() {
   theme=$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null || true)
   theme=${theme#\'}
   theme=${theme%\'}
+  if [[ $theme == "$SCALED_PREFIX"* ]]; then
+    theme=${theme#"$SCALED_PREFIX"}
+    theme=${theme%-*}
+  fi
   printf '%s\n' "$theme"
 }
 
@@ -265,17 +270,37 @@ ENV
   mv "$LAUNCH_ENV.tmp" "$LAUNCH_ENV"
 }
 
+monitor_factor() {
+  local factor
+  factor=$(hyprctl monitors -j 2>/dev/null | jq '[.[].scale | ceil] + [2] | max' 2>/dev/null || true)
+  printf '%s\n' "${factor:-2}"
+}
+
+remove_unused_scaled_copies() {
+  local keep=$1 copy
+  for copy in "$HOME/.local/share/icons/$SCALED_PREFIX"*; do
+    if [[ -d $copy && $(basename "$copy") != "$keep" ]]; then
+      rm -rf "$copy"
+    fi
+  done
+}
+
 # theme is the menu name (gsettings). inherits is the directory Hyprland and
 # Xcursor can load. sync_gsettings_theme writes inherits back during setcursor,
 # so the user-facing name has to be restored afterwards.
 apply_cursor() {
-  local theme=$1 inherits=$2 size=$3
+  local theme=$1 inherits=$2 size=$3 scaled
   if [[ -z $inherits || $inherits == default ]]; then
     inherits=Adwaita
   fi
   if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
     echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
+  fi
+  if scaled=$("$SCRIPT_DIR/cursor-style-scale" "$inherits" "$size" --factors "$(monitor_factor)") &&
+    [[ $scaled != "$inherits" ]]; then
+    theme=$scaled
+    inherits=$scaled
   fi
   hyprctl setcursor "$inherits" "$size"
   gsettings set org.gnome.desktop.interface cursor-theme "$theme"
@@ -284,6 +309,7 @@ apply_cursor() {
   write_desktop_cursor "$theme" "$size" "$inherits"
   publish_cursor_env "$inherits" "$size"
   save_launch_env "$inherits" "$size"
+  remove_unused_scaled_copies "$inherits"
   python3 "$SCRIPT_DIR/cursor-style-menu" --reload
 }
 

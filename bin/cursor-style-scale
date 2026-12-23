@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Build a copy of a cursor theme with exact images for a size.
+
+Prints the theme to apply: the original when it already ships every needed
+size, otherwise the scaled copy in ~/.local/share/icons.
+"""
+
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+from typing import NamedTuple
+
+IMAGE_TYPE = 0xFFFD0002
+MAX_DIMENSION = 2048
+ICONS = Path.home() / ".local/share/icons"
+ROOTS = (ICONS, Path.home() / ".icons", Path("/usr/share/icons"))
+PREFIX = "cursor-style-scaled-"
+
+
+class Image(NamedTuple):
+    size: int
+    width: int
+    height: int
+    hot_x: int
+    hot_y: int
+    delay: int
+    pixels: bytes
+
+
+def read_cursor(path):
+    data = path.read_bytes()
+    if data[:4] != b"Xcur":
+        return None
+    header, _version, count = struct.unpack_from("<3I", data, 4)
+    images = []
+    for index in range(count):
+        kind, size, position = struct.unpack_from("<3I", data, header + 12 * index)
+        if kind != IMAGE_TYPE:
+            continue
+        width, height, hot_x, hot_y, delay = struct.unpack_from("<5I", data, position + 16)
+        if not (0 < size and 0 < width <= MAX_DIMENSION and 0 < height <= MAX_DIMENSION):
+            raise ValueError(f"{path.name} has an invalid image size")
+        start = position + 36
+        pixels = data[start:start + width * height * 4]
+        if len(pixels) != width * height * 4:
+            raise ValueError(f"{path.name} is cut short")
+        images.append(Image(size, width, height, hot_x, hot_y, delay, pixels))
+    if not images:
+        raise ValueError(f"{path.name} has no images")
+    return images
+
+
+def write_cursor(path, images):
+    position = 16 + 12 * len(images)
+    with path.open("wb") as file:
+        file.write(struct.pack("<4s3I", b"Xcur", 16, 0x10000, len(images)))
+        for image in images:
+            file.write(struct.pack("<3I", IMAGE_TYPE, image.size, position))
+            position += 36 + len(image.pixels)
+        for image in images:
+            file.write(struct.pack(
+                "<9I", 36, IMAGE_TYPE, image.size, 1,
+                image.width, image.height, image.hot_x, image.hot_y, image.delay,
+            ))
+            file.write(image.pixels)
+
+
+def source_size(shipped, target):
+    larger = [size for size in shipped if size >= target]
+    if larger:
+        return min(larger)
+    largest = max(shipped)
+    whole = [size for size in shipped if target % size == 0 and size * 2 >= largest]
+    return max(whole, default=largest)
+
+
+def enlarge(image, factor):
+    row_bytes = image.width * 4
+    rows = []
+    for start in range(0, len(image.pixels), row_bytes):
+        row = image.pixels[start:start + row_bytes]
+        wide = b"".join(row[x:x + 4] * factor for x in range(0, row_bytes, 4))
+        rows.append(wide * factor)
+    return b"".join(rows)
+
+
+def resample(images, width, height):
+    # Cursor colours are premultiplied, so all four channels are resized
+    # independently. CMYK is ImageMagick's raw four-channel layout without alpha.
+    first = images[0]
+    result = subprocess.run(
+        [
+            "magick", "-size", f"{first.width}x{first.height}", "-depth", "8", "cmyk:-",
+            "-filter", "Triangle", "-resize", f"{width}x{height}!", "-depth", "8", "cmyk:-",
+        ],
+        input=b"".join(image.pixels for image in images),
+        capture_output=True,
+        check=True,
+    ).stdout
+    length = width * height * 4
+    if len(result) != length * len(images):
+        raise ValueError("ImageMagick returned an unexpected amount of data")
+    return [result[start:start + length] for start in range(0, len(result), length)]
+
+
+def scale_theme(cursors, targets):
+    scaled = {name: [] for name in cursors}
+    smooth = defaultdict(list)
+    for name, images in cursors.items():
+        shipped = {image.size for image in images}
+        for target in targets:
+            source = source_size(shipped, target)
+            for image in (image for image in images if image.size == source):
+                width = max(1, round(image.width * target / source))
+                height = max(1, round(image.height * target / source))
+                resized = image._replace(
+                    size=target, width=width, height=height,
+                    hot_x=min(width - 1, round(image.hot_x * target / source)),
+                    hot_y=min(height - 1, round(image.hot_y * target / source)),
+                )
+                slot = len(scaled[name])
+                scaled[name].append(resized)
+                if target % source == 0:
+                    if target != source:
+                        scaled[name][slot] = resized._replace(pixels=enlarge(image, target // source))
+                else:
+                    smooth[image.width, image.height, width, height].append((name, slot, image))
+    for (_, _, width, height), jobs in smooth.items():
+        for (name, slot, _), pixels in zip(jobs, resample([job[2] for job in jobs], width, height)):
+            scaled[name][slot] = scaled[name][slot]._replace(pixels=pixels)
+    return scaled
+
+
+def find_theme(name):
+    for root in ROOTS:
+        if (root / name / "cursors").is_dir():
+            return root / name
+    raise ValueError("theme not found")
+
+
+def inherited_themes(theme):
+    index = theme / "index.theme"
+    if index.is_file():
+        for line in index.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("Inherits="):
+                return line + "\n"
+    return ""
+
+
+def is_alias(entry):
+    return entry.is_symlink() and "/" not in os.readlink(entry)
+
+
+def build(name, size, factors):
+    theme = find_theme(name)
+    targets = [size * factor for factor in range(1, factors + 1)]
+    entries = sorted((theme / "cursors").iterdir())
+    files = [entry for entry in entries if entry.is_file() and not is_alias(entry)]
+    cursors = {file.name: images for file in files if (images := read_cursor(file))}
+    if not cursors:
+        raise ValueError("it has no Xcursor files")
+    if all(set(targets) <= {image.size for image in images} for images in cursors.values()):
+        return name
+
+    destination = ICONS / f"{PREFIX}{name}-{size}"
+    if destination.is_dir():
+        return destination.name
+    ICONS.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".cursor-style-", dir=ICONS))
+    try:
+        staging.chmod(0o755)
+        (staging / "cursors").mkdir()
+        for file_name, images in scale_theme(cursors, targets).items():
+            write_cursor(staging / "cursors" / file_name, images)
+        for entry in filter(is_alias, entries):
+            (staging / "cursors" / entry.name).symlink_to(os.readlink(entry))
+        (staging / "index.theme").write_text(
+            f"[Icon Theme]\nName={destination.name}\n{inherited_themes(theme)}", encoding="utf-8"
+        )
+        staging.rename(destination)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return destination.name
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("theme")
+    parser.add_argument("size", type=int)
+    parser.add_argument("--factors", type=int, default=2, help="Largest monitor scale to prepare for.")
+    args = parser.parse_args()
+    try:
+        print(build(args.theme, args.size, args.factors))
+    except (OSError, ValueError, struct.error, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Could not scale {args.theme}: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

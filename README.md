@@ -26,6 +26,14 @@ That rescans those folders and reloads Appearance → Cursor, the same way `hypr
 
 - [Korkhon 2.0](https://www.gnome-look.org/p/2374211)
 
+## Sizes
+
+Cursor themes contain pictures at fixed sizes, and Hyprland shows the nearest one. When a theme does not ship the size you pick, a scaled copy is made next to your themes as `cursor-style-scaled-<theme>-<size>`. The original theme is not changed, and only the copy in use is kept. Whole multiples stay crisp and other sizes are smoothed.
+
+## Apps
+
+`install.sh` adds a marked block to your login profile (`~/.bash_profile`, or `~/.bash_login` or `~/.profile` if that is what you use) and saves a backup next to it. Omarchy launches apps through a login shell, so the block gives them the current cursor without restarting the shell.
+
 Switching also writes the GTK cursor settings and `~/.icons/default`, so XWayland and GTK apps follow the same theme and size. An app that is already open may keep the old cursor until it is restarted.
 
 ## Switch from a terminal

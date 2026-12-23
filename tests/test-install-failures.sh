@@ -74,7 +74,7 @@ failed=0
 wait "$first" || failed=$((failed + 1))
 wait "$second" || failed=$((failed + 1))
 check "of two installs of one theme, one stops" test "$failed" = 1
-check "the one that stops says why" grep -q "appeared while" "$HOME/first" "$HOME/second"
+check "the one that stops says why" grep -q "appeared in ~/.local/share/icons/Fresh Cursor while" "$HOME/first" "$HOME/second"
 
 start_install_home
 archive two "$HOME/two.tar.gz"

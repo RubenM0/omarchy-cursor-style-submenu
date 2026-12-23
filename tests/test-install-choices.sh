@@ -40,4 +40,13 @@ try_install "$HOME/extra.tar.gz"
 check "only cursor files are copied" test ! -e "$icons/Fresh Cursor/run.sh" -a ! -e "$icons/Fresh Cursor/cursors/nested"
 check "nothing from the archive runs" test ! -e "$HOME/ran"
 
+start_install_home
+archive two "$HOME/two.tar.gz"
+try_install "$HOME/two.tar.gz"
+names_folders() { [[ $output == *"Installed Dark in ~/.local/share/icons/Dark"* && $output == *"Installed Light in ~/.local/share/icons/Light"* ]]; }
+check "every installed theme is listed with its folder" names_folders
+try_install "$HOME/two.tar.gz"
+names_kept_folder() { [[ $output == *"Kept the Dark you already have in ~/.local/share/icons/Dark"* ]]; }
+check "a kept theme is listed with its folder" names_kept_folder
+
 finish

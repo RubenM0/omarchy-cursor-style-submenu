@@ -7,7 +7,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 BIN_DIR="${HOME}/.local/bin"
 
 install -d "$BIN_DIR"
-for command in cursor-menu cursor-style-{install,menu,save,scale,set}; do
+for command in cursor-menu cursor-style-{install,menu,remove,save,scale,set}; do
   install -m 0755 "$ROOT/bin/$command" "$BIN_DIR/$command"
 done
 install -m 0644 "$ROOT/bin/cursor_style_common.py" "$BIN_DIR/cursor_style_common.py"

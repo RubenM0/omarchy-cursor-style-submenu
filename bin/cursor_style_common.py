@@ -13,7 +13,7 @@ ICONS = Path.home() / ".local/share/icons"
 ROOTS = (ICONS, Path.home() / ".icons", Path("/usr/share/icons"))
 SCALED_PREFIX = "cursor-style-scaled-"
 SOURCE_KEY = "X-Cursor-Style-Source="
-STAGING = ICONS / ".cursor-style-staging"
+STAGING = ".cursor-style-staging"
 IMAGE_TYPE = 0xFFFD0002
 MAX_DIMENSION = 2048
 MAX_THEME_BYTES = 512 * 1024 * 1024
@@ -95,6 +95,26 @@ def printable(text):
     return "".join(character if character.isprintable() else "?" for character in text)
 
 
+def display_path(path):
+    home = Path.home()
+    return printable(f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path))
+
+
+def removable_cursors():
+    """Return the folders of each cursor theme that belongs to this user."""
+    found = {}
+    roots = []
+    for root in ROOTS[:2]:
+        if not root.is_dir() or any(root.samefile(other) for other in roots):
+            continue
+        roots.append(root)
+        for theme in root.iterdir():
+            name = theme.name
+            if usable_name(name) and name != "default" and not name.startswith(SCALED_PREFIX) and (theme / "cursors").is_dir():
+                found.setdefault(name, []).append(theme)
+    return found
+
+
 def read_text(path):
     try:
         with open(path, encoding="utf-8", errors="surrogateescape", newline="") as file:
@@ -139,9 +159,10 @@ def write_all(texts):
         raise
 
 
-def staging_folder():
-    STAGING.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(dir=STAGING))
+def staging_folder(root=ICONS):
+    parent = root / STAGING
+    parent.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=parent))
     folder.chmod(0o755)
     return folder
 

@@ -30,7 +30,7 @@ from urllib.parse import unquote, urlsplit
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.append(str(SCRIPTS))
 from cursor_style_common import (
-    ICONS, ROOTS, SCALED_PREFIX, PictureBudget, cursor_lock, exchange, printable, read_cursor, staging_folder,
+    ICONS, ROOTS, SCALED_PREFIX, PictureBudget, cursor_lock, display_path, exchange, printable, read_cursor, staging_folder,
     usable_name,
 )
 
@@ -377,9 +377,9 @@ def copy_cursors(source, target, root, budget):
 def install_theme(name, source, root, budget, replacing):
     destination = ICONS / name
     if destination.is_symlink():
-        raise InstallError(f"{destination} is a link, so it was left alone.")
+        raise InstallError(f"{display_path(destination)} is a link, so it was left alone.")
     if (destination / "cursors").is_dir() and not replacing:
-        raise InstallError(f"{name} appeared while this was installing. Run it again to replace it.")
+        raise InstallError(f"{name} appeared in {display_path(destination)} while this was installing. Run it again to replace it.")
     staging = staging_folder()
     try:
         copy_cursors(source / "cursors", staging / "cursors", root, budget)
@@ -408,13 +408,13 @@ def install(source, installed):
         unpack(archive, root)
         budget = Budget()
         for name, theme in find_themes(root, archive_name).items():
-            replacing = any((icons / name / "cursors").is_dir() for icons in ROOTS)
-            if replacing and not confirm(f"{name} is already installed. Replace it?"):
-                print(f"Kept the {name} you already have.")
+            existing = next((icons / name for icons in ROOTS if (icons / name / "cursors").is_dir()), None)
+            if existing and not confirm(f"{name} is already installed in {display_path(existing)}. Replace it?"):
+                print(f"Kept the {name} you already have in {display_path(existing)}")
                 continue
             with cursor_lock():
-                install_theme(name, theme, root, budget, replacing)
-            print(f"Installed {name}.")
+                install_theme(name, theme, root, budget, existing is not None)
+            print(f"Installed {name} in {display_path(ICONS / name)}")
             installed.append(name)
 
 

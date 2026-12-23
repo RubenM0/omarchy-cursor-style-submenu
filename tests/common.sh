@@ -23,6 +23,12 @@ mkdir -p "$WORK/stubs"
 stub omarchy 'echo "omarchy $*" >>"$HOME/calls"'
 stub hyprctl 'echo "hyprctl $*" >>"$HOME/calls"'
 stub systemctl 'exit 0'
+stub omarchy-notification-send 'printf "%s\n" "$*" >>"$HOME/notifications"'
+stub omarchy-menu-select '
+shift
+while [[ $# -gt 0 && $1 != -- ]]; do printf "%s\n" "$1" >>"$HOME/picker"; shift; done
+[[ -s $HOME/pick ]] || exit 1
+cat "$HOME/pick"'
 stub systemd-run 'echo "systemd-run $*" >>"$HOME/calls"'
 stub xsetroot 'exit 0'
 stub dbus-update-activation-environment 'exit 0'

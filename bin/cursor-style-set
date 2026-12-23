@@ -173,7 +173,7 @@ apply_cursor() {
     echo "cursor-style-set: refusing to apply cursor size: ${size:-<empty>}" >&2
     return 1
   fi
-  rm -rf "$HOME/.local/share/icons/.cursor-style-staging"
+  rm -rf "$HOME/.local/share/icons/.cursor-style-staging" || true
   if scaled=$("$SCRIPT_DIR/cursor-style-scale" "$inherits" "$size" --factors "$(monitor_factor)") &&
     [[ $scaled != "$inherits" ]]; then
     theme=$scaled

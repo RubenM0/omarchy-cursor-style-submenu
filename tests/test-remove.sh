@@ -24,8 +24,8 @@ rows() { [[ $(grep -c "$1" "$(menu_file)") == "$2" ]]; }
 no_leftovers() { ! compgen -G "$HOME/.local/share/icons/.cursor-style-staging/*" >/dev/null && ! compgen -G "$HOME/.icons/.cursor-style-staging/*" >/dev/null; }
 
 start
-check "Remove is in the Cursor menu once" rows '"appearance.cursor.remove":' 1
-check "Cursor is in the Remove menu once" rows '"remove.cursor":' 1
+check "Remove is in the Cursor Style menu once" rows '"appearance.cursor.remove":' 1
+check "Cursor Style is in the Remove menu once" rows '"remove.cursor":.*"label":"Cursor Style"' 1
 remove
 check "leaving the picker removes nothing" test -d "$icons/It's spare" -a -d "$icons/Used"
 offers() { [[ $(sort "$HOME/picker" | paste -sd,) == "$1" ]]; }

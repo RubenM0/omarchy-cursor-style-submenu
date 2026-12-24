@@ -382,7 +382,7 @@ Code: `bin/cursor-style-menu`
 - **Problem:** The rows existed but didn’t appear when browsing the menu.
 - **Cause:** They were attached to **Style**, which Omarchy 4.6 calls **Appearance**.
 - **Fix:** They moved to **Appearance**, and old rows are removed.
-- **Test:** `test-install-script.sh`, “Cursor sits under Appearance”
+- **Test:** `test-install-script.sh`, “Cursor Style sits under Appearance”
 - **Found by:** Own testing
 - **Status:** Fixed
 

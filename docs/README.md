@@ -16,7 +16,7 @@ Find what you see, run the check, then look at the file. The bug numbers are ear
 | What you see | Check | Likely reason | Look at |
 |---|---|---|---|
 | A theme isn't in the menu | `cursor-menu reload` | It was added by hand, or its folder has no `cursors/` inside | `bin/cursor-style-menu` |
-| There is no Cursor row at all | `cursor-menu reload` | If it says the menu file could not be read, there is a mistake in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, such as a missing comma | `bin/cursor-style-menu`, BUG-042 |
+| There is no Cursor Style row at all | `cursor-menu reload` | If it says the menu file could not be read, there is a mistake in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, such as a missing comma | `bin/cursor-style-menu`, BUG-042 |
 | Picking a theme does nothing | `cursor-style-set "<theme>"` in a terminal | The message says what failed | `bin/cursor-style-set` |
 | The size doesn't change | `cursor-style-scale "<theme>" <size>` | The theme can't be scaled, and the message says why | `bin/cursor-style-scale`, BUG-021 |
 | New apps have the old cursor | `cat ~/.local/state/cursor-style/env` | If the file is right, the login profile block is missing. Run `./install.sh` again | `bin/cursor-style-save`, BUG-049 |

@@ -1,6 +1,6 @@
 # omarchy-cursor-style-submenu
 
-A personal problem with Omarchy's customisation is the lack of cursor customisation. This adds a Cursor row under Appearance in the Omarchy menu. Picking a cursor theme switches the cursor (who would've guessed). Omarchy default restores the default Adwaita and the 24 size. Size lets you change the cursor size. Speed changes pointer sensitivity from -1 to 1. 0 is Omarchy's default and does not change mouse acceleration.
+A personal problem with Omarchy's customisation is the lack of cursor customisation. This adds a Cursor Style row under Appearance in the Omarchy menu. Picking a cursor theme switches the cursor (who would've guessed). Omarchy default restores the default Adwaita and the 24 size. Size lets you change the cursor size. Speed changes pointer sensitivity from -1 to 1. 0 is Omarchy's default and does not change mouse acceleration.
 
 ## Install
 
@@ -12,7 +12,7 @@ cd omarchy-cursor-style-submenu
 
 ## Themes
 
-Pick **Install…** in Appearance → Cursor, or **Cursor** in Install → Style. Then give it one of these:
+Pick **Install…** in Appearance → Cursor Style, or **Cursor Style** in Install → Style. Then give it one of these:
 
 - a page from [GNOME-Look](https://www.gnome-look.org/browse?cat=107), Pling or OpenDesktop
 - a direct `https` link to an archive
@@ -22,7 +22,7 @@ It works with tar and zip archives. Only the cursor files are copied, nothing in
 
 It tells you which folder each theme was installed in, so you can look at the files or change them yourself.
 
-To remove one, pick **Remove…** in Appearance → Cursor, or **Cursor** in the Remove menu. There is no undo, so you would have to install it again. Removing the cursor you are using switches to Omarchy's default first. Only cursors in your own folders are offered. Its Hyprland version goes with it. If a theme also has other icons, only its cursors are removed, and if it is a link, only the link is. The message says which folder was removed.
+To remove one, pick **Remove…** in Appearance → Cursor Style, or **Cursor Style** in the Remove menu. There is no undo, so you would have to install it again. Removing the cursor you are using switches to Omarchy's default first. Only cursors in your own folders are offered. Its Hyprland version goes with it. If a theme also has other icons, only its cursors are removed, and if it is a link, only the link is. The message says which folder was removed.
 
 You can also do it by hand. Put each theme in `~/.local/share/icons/` (or `~/.icons/`). Themes already in `/usr/share/icons/` are included too. The folder name is the theme name. A theme is a folder that contains `cursors/`.
 
@@ -32,7 +32,7 @@ After adding or removing a theme by hand, reload the menu:
 cursor-menu reload
 ```
 
-That rescans those folders and reloads Appearance → Cursor, the same way `hyprctl reload` reloads Hyprland. Three or more themes that start with the same word share a submenu, so a pack such as Bibata takes up one row. Large packs are split further. Everything else is listed on the Cursor menu.
+That rescans those folders and reloads Appearance → Cursor Style, the same way `hyprctl reload` reloads Hyprland. Three or more themes that start with the same word share a submenu, so a pack such as Bibata takes up one row. Large packs are split further. Everything else is listed on the Cursor Style menu.
 
 ## A personal favourite cursor to get started
 
@@ -71,7 +71,7 @@ cursor-style-speed
 
 Older versions installed commands named `omarchy-cursor-*`. Running `./install.sh` replaces them with `cursor-style-*` and moves the menu from Style to Appearance, where Omarchy 4.6 expects it.
 
-An [open Omarchy pull request](https://github.com/omacom/omarchy/pull/9539) adds a built-in cursor picker. If it ships, use one or the other, because both set the cursor at login.
+Newer Omarchy versions have their own **Cursors** menu in Appearance, which is why this one is called **Cursor Style**. Use one or the other. Both set the cursor at login, and this one loads later, so its cursor and size win.
 
 ## Tests
 

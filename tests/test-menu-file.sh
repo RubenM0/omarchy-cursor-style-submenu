@@ -24,16 +24,16 @@ reload_from() {
 reload_from '{\n "style.cursor.old": {}, "personal": {"label":"a } , b"}\n}\n'
 check "a row sharing a line with an old cursor row is kept" reads '.personal.label == "a } , b" and .["style.cursor.old"] == null'
 reload_from '{\n  "appearance.cursor": {\n    "label": "Old"\n  },\n  "personal": {\n    "label": "Kept"\n  }\n}\n'
-check "rows written over several lines are replaced whole" reads '.personal.label == "Kept" and .["appearance.cursor"].label == "Cursor"'
+check "rows written over several lines are replaced whole" reads '.personal.label == "Kept" and .["appearance.cursor"].label == "Cursor Style"'
 reload_from '{"style.cursor.old":{"action":"omarchy-cursor-set Base"}}'
-check "a menu on one line is migrated" reads '.["style.cursor.old"] == null and .["appearance.cursor"].label == "Cursor"'
+check "a menu on one line is migrated" reads '.["style.cursor.old"] == null and .["appearance.cursor"].label == "Cursor Style"'
 reload_from '{\n  "mine": {"label":"Mine"}\n  // a note, with "quotes" and a }\n}\n'
-check "a comment at the end does not break the menu" reads '.mine.label == "Mine" and .["appearance.cursor"].label == "Cursor"'
+check "a comment at the end does not break the menu" reads '.mine.label == "Mine" and .["appearance.cursor"].label == "Cursor Style"'
 check "comments are kept" contains "$menu" "// a note"
 reload_from '{\n  "items": {\n    "mine": {"label":"Mine"}\n  }\n}\n'
-check "rows go inside an items wrapper" reads '.items.mine.label == "Mine" and .items["appearance.cursor"].label == "Cursor"'
+check "rows go inside an items wrapper" reads '.items.mine.label == "Mine" and .items["appearance.cursor"].label == "Cursor Style"'
 reload_from '// only a comment\n'
-check "a menu with only comments gets the rows" reads '.["appearance.cursor"].label == "Cursor"'
+check "a menu with only comments gets the rows" reads '.["appearance.cursor"].label == "Cursor Style"'
 
 before=$(<"$menu")
 cursor-menu reload

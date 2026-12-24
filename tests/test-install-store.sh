@@ -76,7 +76,7 @@ check "a direct link works" succeeded
 
 menu_rows() { [[ $(grep -c "$1" "$(menu_file)") == 1 ]]; }
 cursor-menu reload
-check "Install is in the Cursor menu once" menu_rows '"appearance.cursor.install":'
-check "Cursor is in the Install menu once" menu_rows '"install.style.cursor":'
+check "Install is in the Cursor Style menu once" menu_rows '"appearance.cursor.install":'
+check "Cursor Style is in the Install menu once" menu_rows '"install.style.cursor":.*"label":"Cursor Style"'
 
 finish
